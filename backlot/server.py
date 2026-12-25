@@ -2,12 +2,15 @@
 
 The watcher observes ``projects/`` with watchfiles; on any change it bumps a
 per-project version and wakes SSE subscribers, who tell the browser to
-refetch state. The server never writes to project directories.
+refetch state. The server never writes to project directories, except the
+review endpoints, which write only to ``projects/<id>/review/`` (issue notes
+and marked-up frames from the review page).
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import time
 from contextlib import asynccontextmanager, suppress
@@ -284,7 +287,44 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="media not found")
         return FileResponse(target)
 
+    # ---- Review issues (only writer: projects/<id>/review/) -------------
+
+    @app.post("/api/project/{project_id}/review/issues")
+    async def add_issue(project_id: str, request: Request) -> dict:
+        body = await request.json()
+        review = _safe_project_dir(project_id) / "review"
+        review.mkdir(exist_ok=True)
+        issues = _read_issues(review)
+        n = max((i["n"] for i in issues), default=0) + 1
+        png = str(body.get("png", ""))
+        if not png.startswith("data:image/png;base64,"):
+            raise HTTPException(status_code=400, detail="png data URL required")
+        (review / f"issue_{n:03d}.png").write_bytes(base64.b64decode(png.split(",", 1)[1]))
+        issue = {"n": n, "status": "open", "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+                 "image": f"review/issue_{n:03d}.png",
+                 **{k: body.get(k) for k in ("t", "shot", "kf", "kf_path", "note", "action")}}
+        issues.append(issue)
+        (review / "issues.json").write_text(json.dumps(issues, indent=1))
+        return issue
+
+    @app.patch("/api/project/{project_id}/review/issues/{n}")
+    async def update_issue(project_id: str, n: int, request: Request) -> dict:
+        body = await request.json()
+        review = _safe_project_dir(project_id) / "review"
+        issues = _read_issues(review)
+        hit = next((i for i in issues if i["n"] == n), None)
+        if hit is None:
+            raise HTTPException(status_code=404, detail="no such issue")
+        hit.update({k: body[k] for k in ("status", "note", "action") if k in body})
+        (review / "issues.json").write_text(json.dumps(issues, indent=1))
+        return hit
+
     # ---- UI ------------------------------------------------------------
+
+    @app.get("/review/{project_id}")
+    async def review_page(project_id: str) -> HTMLResponse:
+        _safe_project_dir(project_id)
+        return _ui_html("review.html", ("board.css", "review.js"))
 
     @app.get("/p/{project_id}")
     async def board_page(project_id: str) -> HTMLResponse:
@@ -329,6 +369,11 @@ def _safe_project_dir(project_id: str) -> Path:
     if not project_dir.is_dir():
         raise HTTPException(status_code=404, detail=f"unknown project: {project_id}")
     return project_dir
+
+
+def _read_issues(review: Path) -> list:
+    f = review / "issues.json"
+    return json.loads(f.read_text()) if f.is_file() else []
 
 
 def _sse(payload: dict) -> str:

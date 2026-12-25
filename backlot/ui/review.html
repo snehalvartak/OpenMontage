@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backlot · Review</title>
+<link rel="stylesheet" href="/ui/board.css">
+<style>
+ body { background: var(--bg); color: var(--text); font-family: var(--sans); }
+ .rv { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; max-width: 1600px; margin: 0 auto; padding: 18px 24px 60px; }
+ .rv h1 { font-size: 15px; font-weight: 600; margin: 0 0 12px; grid-column: 1 / -1; display: flex; gap: 14px; align-items: baseline; }
+ .rv h1 a { color: var(--text-2); font-weight: 450; font-size: 13px; }
+ #stage { position: relative; aspect-ratio: 16/9; background: #000; border-radius: 8px; overflow: hidden; }
+ #stage video, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+ #stage canvas { cursor: crosshair; }
+ .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+ .rv button, .rv select, .rv input[type=text] { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font: inherit; font-size: 13px; }
+ .rv button { cursor: pointer; }
+ .rv button:hover { border-color: var(--text-3); }
+ .rv button.primary { background: var(--amber); border-color: var(--amber); color: #111; font-weight: 600; }
+ .rv input[type=text] { flex: 1; min-width: 240px; }
+ .mono { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--text-2); }
+ #strip { display: flex; height: 26px; margin-top: 10px; border-radius: 4px; overflow: hidden; cursor: pointer; }
+ #strip div { border-right: 1px solid var(--bg); background: var(--surface-3); position: relative; }
+ #strip div.pilot { background: #23232b; }
+ #strip div.cur { background: var(--amber-dim); outline: 1px solid var(--amber); }
+ #strip div.has::after { content: ""; position: absolute; top: 4px; left: 50%; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--red); }
+ #strip div.done::after { background: var(--green); }
+ #shot { margin-top: 8px; }
+ .list { display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 90px); overflow-y: auto; }
+ .issue { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: grid; grid-template-columns: 120px 1fr; gap: 8px; }
+ .issue img { width: 120px; border-radius: 4px; cursor: pointer; }
+ .issue .note { font-size: 13px; margin: 2px 0 6px; }
+ .issue.fixed { opacity: .55; }
+ .pill { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: var(--surface-3); color: var(--text-2); }
+ .empty { color: var(--text-3); font-size: 13px; }
+ kbd { font-family: inherit; font-size: 11px; border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; color: var(--text-2); }
+</style>
+</head>
+<body>
+<div class="rv" id="app"></div>
+<script type="module" src="/ui/review.js"></script>
+</body>
+</html>

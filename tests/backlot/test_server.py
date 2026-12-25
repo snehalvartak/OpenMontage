@@ -254,3 +254,17 @@ class TestFindingsFixes:
         fake_video.write_bytes(b"\x00" * 4096)
         res = client.get("/thumb/vid/renders/final.mp4")
         assert res.status_code == 404  # never the raw video bytes (F-03)
+
+
+def test_review_issue_add_update_and_bad_png(client, projects_root):
+    project = _make_project(projects_root)
+    png = "data:image/png;base64,iVBORw0KGgo="
+    r = client.post("/api/project/film/review/issues", json={"png": png, "t": 1.5, "note": "hand clips"})
+    assert r.status_code == 200 and r.json()["n"] == 1 and r.json()["status"] == "open"
+    assert (project / "review" / "issue_001.png").is_file()
+    r = client.patch("/api/project/film/review/issues/1", json={"status": "fixed"})
+    assert r.json()["status"] == "fixed"
+    assert json.loads((project / "review" / "issues.json").read_text())[0]["status"] == "fixed"
+    assert client.patch("/api/project/film/review/issues/9", json={}).status_code == 404
+    assert client.post("/api/project/film/review/issues", json={"png": "nope"}).status_code == 400
+    assert client.get("/review/film").status_code == 200

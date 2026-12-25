@@ -852,7 +852,8 @@ function renderRenders(s) {
   );
   return el("div", {},
     el("div", { class: "section-title" }, "Renders",
-      el("span", { class: "meta" }, `${renders.length} version${renders.length === 1 ? "" : "s"}`)),
+      el("span", { class: "meta" }, `${renders.length} version${renders.length === 1 ? "" : "s"}`),
+      el("a", { class: "meta", href: `/review/${encodedProjectId}`, style: "margin-left:12px;color:var(--amber)" }, "Review & mark issues →")),
     el("div", { class: "render-hero" }, video),
     versions);
 }
