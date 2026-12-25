@@ -13,6 +13,10 @@ import asyncio
 import base64
 import io
 import json
+import math
+import re
+import subprocess
+import sys
 import time
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -33,6 +37,7 @@ from backlot.state import (
     series_from_disk,
     summarize_project,
 )
+from backlot.state import _read_json
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 THUMB_CACHE_DIR = REPO_ROOT / ".backlot" / "thumbs"
@@ -342,12 +347,110 @@ def create_app() -> FastAPI:
         (review / "issues.json").write_text(json.dumps(issues, indent=1))
         return hit
 
+    # ---- Studio: shot list + takes via the series adapter (one job at a time)
+
+    @app.get("/api/studio/job")
+    async def studio_job() -> dict:
+        if _JOB is None:
+            return {"job": None}
+        rc = _JOB["proc"].poll()
+        running = rc is None
+        result = None
+        if not running:
+            try:
+                result = json.loads(_JOB["out"].read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                result = None
+        try:
+            log_tail = _JOB["log"].read_text(encoding="utf-8", errors="replace").splitlines()[-20:]
+        except OSError:
+            log_tail = []
+        return {"job": _JOB["id"], "pid": _JOB["pid"], "action": _JOB["action"],
+                "scene": _JOB["scene"], "sid": _JOB["sid"], "started": _JOB["started"],
+                "running": running, "returncode": rc, "result": result, "log_tail": log_tail}
+
+    @app.get("/api/studio/{pid}/shots")
+    async def studio_shots(pid: str) -> dict:
+        _, episode, cli = _studio_cli(pid)
+        rc, data, err = await asyncio.to_thread(
+            _studio_run, [sys.executable, cli, episode, "list"], 180)
+        if rc != 0 or not isinstance(data, dict):
+            raise HTTPException(status_code=502, detail="\n".join(err.splitlines()[-20:]) or "adapter failed")
+        return data
+
+    @app.post("/api/studio/{pid}/jobs")
+    async def studio_job_start(pid: str, request: Request) -> dict:
+        global _JOB
+        project_dir, episode, cli = _studio_cli(pid)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="JSON object body required")
+        action, scene, sid = body.get("action"), body.get("scene"), body.get("sid")
+        if action not in ("take", "retake", "use"):
+            raise HTTPException(status_code=400, detail="unknown action")
+        if not (_is_studio_name(scene) and _is_studio_name(sid)):
+            raise HTTPException(status_code=400, detail="scene and sid must match [A-Za-z0-9_]+")
+        base = [sys.executable, cli, episode]
+
+        if action == "use":
+            if _JOB is not None and _JOB["proc"].poll() is None:
+                raise HTTPException(status_code=409, detail="a studio job is already running")
+            n = body.get("n")
+            if not _is_studio_int(n):
+                raise HTTPException(status_code=400, detail="n must be an integer >= 1")
+            rc, data, err = await asyncio.to_thread(
+                _studio_run, base + ["use", scene, sid, str(n)], 120)
+            if rc != 0:
+                msg = data.get("error") if isinstance(data, dict) else None
+                raise HTTPException(status_code=400, detail=msg or err.strip() or "use failed")
+            if not isinstance(data, dict):
+                raise HTTPException(status_code=502, detail="adapter returned bad JSON")
+            return data
+
+        if action == "take":
+            argv = base + ["take", scene, sid]
+            overrides = body.get("overrides")
+            if overrides is not None:
+                if not isinstance(overrides, dict):
+                    raise HTTPException(status_code=400, detail="overrides must be an object")
+                argv += ["--overrides", json.dumps(overrides)]
+        else:
+            n, t0, t1 = body.get("n"), body.get("t0"), body.get("t1")
+            if not (_is_studio_int(n) and _is_studio_num(t0) and _is_studio_num(t1) and 0 <= t0 < t1):
+                raise HTTPException(status_code=400, detail="retake needs n >= 1 and 0 <= t0 < t1")
+            argv = base + ["retake", scene, sid, str(n), str(t0), str(t1)]
+            prompt = body.get("prompt")
+            if prompt is not None:
+                if not isinstance(prompt, str) or len(prompt) > 2000:
+                    raise HTTPException(status_code=400, detail="prompt must be a string <= 2000 chars")
+                argv.append(f"--prompt={prompt}")   # one token: a prompt starting with "-" is not read as an option
+
+        if _JOB is not None and _JOB["proc"].poll() is None:
+            raise HTTPException(status_code=409, detail="a studio job is already running")
+        jid = time.strftime("%Y%m%d-%H%M%S")
+        jobs = project_dir / "studio" / "jobs"
+        jobs.mkdir(parents=True, exist_ok=True)
+        out, log = jobs / f"{jid}.out", jobs / f"{jid}.log"
+        with out.open("w") as fo, log.open("w") as fl:
+            proc = subprocess.Popen(argv, cwd=str(PROJECTS_DIR.parent), stdout=fo, stderr=fl)
+        _JOB = {"id": jid, "pid": pid, "action": action, "scene": scene, "sid": sid,
+                "started": time.time(), "proc": proc, "out": out, "log": log}
+        return {"job": jid}
+
     # ---- UI ------------------------------------------------------------
 
     @app.get("/s/{series_id}")
     async def series_page(series_id: str) -> HTMLResponse:
         _safe_project_dir(series_id)
         return _ui_html("series.html", ("board.css", "series.js"))
+
+    @app.get("/studio/{pid}")
+    async def studio_page(pid: str) -> HTMLResponse:
+        _safe_project_dir(pid)
+        return _ui_html("studio.html", ("board.css", "studio.js"))
 
     @app.get("/review/{project_id}")
     async def review_page(project_id: str) -> HTMLResponse:
@@ -428,6 +531,54 @@ def _review_dir(project_id: str, create: bool = False) -> Path:
     except ValueError:
         raise HTTPException(status_code=400, detail="review dir is outside the project")
     return review
+
+
+# ---- Studio helpers (series adapter; one job at a time) ------------------
+
+_JOB: dict | None = None  # {"id","pid","action","scene","sid","started","proc","out","log"}
+
+
+def _studio_cli(pid: str) -> tuple[Path, str, str]:
+    """Return (project_dir, episode, adapter path) for a studio episode project."""
+    project_dir = _safe_project_dir(pid)
+    proj = _read_json(project_dir / "project.json") or {}
+    series, episode = proj.get("series"), proj.get("episode")
+    if not isinstance(series, str) or not isinstance(episode, str) or not series or not episode:
+        raise HTTPException(status_code=404, detail="not a studio episode")
+    series_dir = _safe_project_dir(series)
+    rel = (_read_json(series_dir / "series.json") or {}).get("studio_cli")
+    if not isinstance(rel, str) or not rel:
+        raise HTTPException(status_code=404, detail="series has no studio")
+    cli = PROJECTS_DIR.parent / rel
+    if not cli.is_file():
+        raise HTTPException(status_code=404, detail="studio cli not found")
+    return project_dir, episode, str(cli)
+
+
+def _studio_run(argv: list[str], timeout: int) -> tuple[int, Optional[dict], str]:
+    """Run one adapter call from the OM root -> (returncode, parsed stdout or None, stderr)."""
+    try:
+        p = subprocess.run(argv, cwd=str(PROJECTS_DIR.parent), capture_output=True,
+                           text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return 1, None, "studio adapter timed out"
+    try:
+        data = json.loads(p.stdout)
+    except ValueError:
+        data = None
+    return p.returncode, data if isinstance(data, dict) else None, p.stderr
+
+
+def _is_studio_name(v: object) -> bool:
+    return isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_]+", v) is not None
+
+
+def _is_studio_int(v: object) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 1
+
+
+def _is_studio_num(v: object) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def _read_issues(review: Path) -> list:
