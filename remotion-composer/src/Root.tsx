@@ -16,6 +16,7 @@ import { ProductReveal, ProductRevealProps } from "./components/ProductReveal";
 import { CaptionOverlay, WordCaption } from "./components/CaptionOverlay";
 import { CollageBurst, CollageBurstProps } from "./CollageBurst";
 import { LyricOverlay, LyricOverlayProps, calculateLyricOverlayMetadata } from "./LyricOverlay";
+import { PuppetSample, PuppetSampleProps } from "./puppet/PuppetSample";
 import { Reel } from "./Reel";
 import { toFrame } from "./frames";
 import { Quiz } from "./Quiz";
@@ -158,6 +159,16 @@ export const Root: React.FC = () => {
         height={1920}
         defaultProps={{ videoSrc: "", total: 10, words: [], texts: [] } as unknown as Record<string, unknown>}
         calculateMetadata={({ props }) => ({ durationInFrames: toFrame((props as { total?: number }).total ?? 10, 30) })}
+      />
+      <Composition
+        id="PuppetSample"
+        component={PuppetSample as unknown as React.FC<Record<string, unknown>>}
+        durationInFrames={318}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{ style: "cutout", total: 10, cast: {}, order: [], moves: [], lines: [], beats: [], blinks: {}, shots: [{ t0: 0, zoom: 1, cx: 960, cy: 540 }], rig: {} } as unknown as Record<string, unknown>}
+        calculateMetadata={({ props }) => ({ durationInFrames: Math.round(((props as { total?: number }).total ?? 10) * 30) })}
       />
       <Composition
         id="Explainer"
