@@ -28,6 +28,8 @@ from backlot.state import (
     REPO_ROOT,
     list_projects,
     load_board_state,
+    load_series_state,
+    series_files,
     series_from_disk,
     summarize_project,
 )
@@ -193,6 +195,21 @@ def create_app() -> FastAPI:
         project_dir = _safe_project_dir(project_id)
         return await asyncio.to_thread(load_board_state, project_dir)
 
+    @app.get("/api/series/{series_id}/state")
+    async def series_state(series_id: str) -> dict:
+        series_dir = _safe_project_dir(series_id)
+        try:
+            return await asyncio.to_thread(load_series_state, series_dir)
+        except FileNotFoundError:
+            raise HTTPException(status_code=404, detail="not a series")
+
+    @app.get("/api/series/{series_id}/file/{key:path}")
+    async def series_file(series_id: str, key: str) -> FileResponse:
+        files = series_files(_safe_project_dir(series_id))
+        if key not in files:
+            raise HTTPException(status_code=404, detail="unknown series file")
+        return FileResponse(files[key])
+
     @app.get("/api/project/{project_id}/events")
     async def project_events(project_id: str, request: Request) -> StreamingResponse:
         _safe_project_dir(project_id)  # 404 early for unknown projects
@@ -326,6 +343,11 @@ def create_app() -> FastAPI:
         return hit
 
     # ---- UI ------------------------------------------------------------
+
+    @app.get("/s/{series_id}")
+    async def series_page(series_id: str) -> HTMLResponse:
+        _safe_project_dir(series_id)
+        return _ui_html("series.html", ("board.css", "series.js"))
 
     @app.get("/review/{project_id}")
     async def review_page(project_id: str) -> HTMLResponse:

@@ -686,6 +686,7 @@ def series_from_disk(project_dir: Path) -> Optional[str]:
 def summarize_project(project_dir: Path) -> dict[str, Any]:
     """Cheap library-card summary (no full artifact parse of big files)."""
     state = load_board_state(project_dir)
+    marker = _read_json(project_dir / "project.json") or {}
     active = next((s for s in state["stages"] if s["status"] in ("in_progress", "awaiting_human")), None)
     done = [s for s in state["stages"] if s["status"] == "completed"]
     return {
@@ -693,6 +694,8 @@ def summarize_project(project_dir: Path) -> dict[str, Any]:
         "title": state["title"],
         "series": state["series"],
         "pipeline_type": state["pipeline"]["pipeline_type"],
+        "kind": marker.get("kind"),
+        "archived": bool(marker.get("archived")),
         "has_pipeline_state": state["has_pipeline_state"],
         "poster": state["poster"],
         "live": state["live"],
@@ -726,6 +729,8 @@ def list_projects(projects_dir: Optional[Path] = None) -> list[dict[str, Any]]:
                 "title": entry.name.replace("-", " ").title(),
                 "series": series_from_disk(entry),
                 "pipeline_type": "unknown",
+                "kind": None,
+                "archived": False,
                 "has_pipeline_state": False,
                 "poster": None,
                 "live": False,
@@ -740,3 +745,80 @@ def list_projects(projects_dir: Optional[Path] = None) -> list[dict[str, Any]]:
             })
     summaries.sort(key=lambda s: (not s["live"], -(s["last_activity"] or 0)))
     return summaries
+
+
+def series_files(series_dir: Path) -> dict[str, Path]:
+    """Whitelist of files a series page may serve that live OUTSIDE the series folder: key -> absolute path. Only existing files."""
+    root = series_dir.resolve().parent.parent  # <root>/projects/<id>
+    cast = _read_json(series_dir / "cast.json") or {}
+    files: dict[str, Path] = {}
+    for cid, m in cast.items():
+        if not isinstance(m, dict):
+            continue
+        fig = m.get("fig")
+        if fig:
+            # Same-size layers; stack order bottom->top is arm, head (picture), body (hybrid.py figure()).
+            for key, suffix in (("arm", "_arm.png"), ("picture", "_head.png"), ("body", "_body.png")):
+                layer = root / f"{fig}{suffix}"
+                if layer.is_file():
+                    files[f"cast/{cid}/{key}"] = layer
+        voice = m.get("voice") or {}
+        ref = voice.get("ref") if isinstance(voice, dict) else None
+        if ref:
+            wav = root / ref
+            if wav.is_file():
+                files[f"cast/{cid}/voice"] = wav
+    return files
+
+
+def _gallery(series_dir: Path, sub: Optional[str]) -> list[dict[str, Any]]:
+    """One entry per subdirectory of series_dir/sub, with its first preview PNG."""
+    if not sub or not (series_dir / sub).is_dir():
+        return []
+    items = []
+    for d in sorted((series_dir / sub).iterdir(), key=lambda p: p.name):
+        if not d.is_dir() or d.name.startswith(("_", ".")):
+            continue
+        pngs = sorted(
+            (f for f in d.glob("*.png") if f.is_file() and not f.name.startswith("check")),
+            key=lambda f: f.name,
+        )
+        items.append({"name": d.name, "preview": _rel(series_dir, pngs[0]) if pngs else None})
+    return items
+
+
+def load_series_state(series_dir: Path) -> dict[str, Any]:
+    """Series page data. Raises FileNotFoundError when series_dir has no series.json."""
+    s = _read_json(series_dir / "series.json")
+    if s is None:
+        raise FileNotFoundError(series_dir / "series.json")
+    cast = _read_json(series_dir / "cast.json") or {}
+    files = series_files(series_dir)
+    bible = s.get("bible")
+    episodes = []
+    for item in s.get("subprojects") or []:
+        pid = item["project_id"]
+        p = series_dir.parent / pid
+        if p.is_dir():
+            episodes.append({**summarize_project(p), "kind": item.get("kind"), "episode": item.get("episode")})
+        else:
+            episodes.append({"project_id": pid, "kind": item.get("kind"), "episode": item.get("episode"), "missing": True})
+    return {
+        "series_id": series_dir.name,
+        "title": s.get("title") or series_dir.name,
+        "bible": bible if bible and (series_dir / bible).is_file() else None,
+        "cast": [
+            {
+                "id": cid,
+                "noun": m.get("noun"),
+                "voice_text": (m.get("voice") or {}).get("text"),
+                "picture": f"cast/{cid}/picture" if f"cast/{cid}/picture" in files else None,
+                "voice": f"cast/{cid}/voice" if f"cast/{cid}/voice" in files else None,
+                "layers": [k for k in (f"cast/{cid}/arm", f"cast/{cid}/picture", f"cast/{cid}/body") if k in files],
+            }
+            for cid, m in cast.items() if isinstance(m, dict)
+        ],
+        "sets": _gallery(series_dir, s.get("sets")),
+        "props": _gallery(series_dir, s.get("props")),
+        "episodes": episodes,
+    }
