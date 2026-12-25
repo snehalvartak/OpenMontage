@@ -74,7 +74,7 @@ quality require live validation in the intended environment.
 | 1 | **$0** | Pexels + Pixabay | Stock photos and videos — enough to produce basic videos |
 | 2 | **$0** | Google API key | TTS with 700+ voices (1M chars/month free) + $300 new account credit |
 | 3 | **$0** | ElevenLabs | Premium TTS + music + SFX (10K chars/month free) |
-| 4 | **$0** | Piper (local install) | Fully offline TTS — no API key, no cost, no network |
+| 4 | **$0** | Piper or Kokoro (local install) | Fully offline TTS — no API key, no cost, no network (Kokoro sounds warmer but needs torch) |
 | 5 | **~$0.03/image** | fal.ai | FLUX images + Kling/Veo/MiniMax video + Recraft — broad single-key image + video coverage |
 | 6 | **~$0.05/image** | OpenAI | GPT Image 2 images + OpenAI TTS |
 | 7 | **~$0.04/image** | Google Imagen | Imagen 4 images (shares the Google API key) |
@@ -1417,6 +1417,28 @@ piper --download-dir ~/.piper/models --model en_US-lessac-medium
 
 ---
 
+### Kokoro TTS — Offline Text-to-Speech
+
+> **Free, offline, and warmer than Piper.** Kokoro-82M runs on CPU or Apple Silicon; it needs torch, so it is an opt-in install.
+
+**Tool:** `kokoro_tts`
+**Runtime:** CPU (no GPU needed)
+**Env var:** None required. Optional: `KOKORO_PYTHON` (another interpreter that has Kokoro), `KOKORO_VOICE` and `KOKORO_SPEED` (this machine's defaults; inputs override)
+
+#### Setup
+
+```bash
+make install-kokoro        # or: pip install kokoro soundfile
+```
+
+The model and voices download from Hugging Face on first use.
+
+**Available voices:** American and British English voices (e.g. `af_heart`, `af_bella`, `am_adam`, `bf_emma`); `lang_code` picks the accent.
+
+**Quality:** Natural, friendly narration, a step up from Piper at the same price. No voice cloning, and no SSML: tags are read aloud.
+
+---
+
 ### ComfyUI Video — Local Workflows and Hosted Partner Nodes
 
 **Tool:** `comfyui_video`
@@ -1628,6 +1650,7 @@ These tools require only FFmpeg or Python packages — no GPU, no API key.
 | **Pexels** | `PEXELS_API_KEY` | `pexels_image`, `pexels_video` | Free |
 | **Pixabay** | `PIXABAY_API_KEY` | `pixabay_image`, `pixabay_video` | Free |
 | **Piper** | — (install only) | `piper_tts` | Free |
+| **Kokoro** | — (install only) | `kokoro_tts` | Free |
 | **Azure AI Speech** | `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION` | `azure_stt`, `azure_tts` | Free tier + paid |
 | **Google** | `GOOGLE_API_KEY` (or `GEMINI_API_KEY`) | `google_tts`, `google_imagen`, `google_music`, `gemini_omni_video`, `veo_video` | Free tier (TTS) + paid |
 | **ElevenLabs** | `ELEVENLABS_API_KEY` | `elevenlabs_tts`, `music_gen` | Free tier + paid |
@@ -1661,7 +1684,7 @@ How many providers cover each capability:
 |-----------|----------------|-----------------|--------------|
 | **Image Generation** | FLUX, Kling Official, Grok, Google Imagen, GPT Image 2, Recraft | Local Diffusion | Pexels, Pixabay (stock) |
 | **Video Generation** | Grok, Kling Official, fal.ai, Seedance via Volcengine Ark, Runway, Veo, Gemini Omni, Higgsfield, MiniMax, Pika H3 Flex, HeyGen, Tencent Hunyuan, ComfyUI Partner Nodes | WAN, Hunyuan, CogVideo, LTX, ComfyUI WAN, ComfyUI MiniMax H3 | Pexels, Pixabay (stock) |
-| **Text-to-Speech** | Azure AI Speech, ElevenLabs, fish.audio, Google TTS, Kling Official, OpenAI | Piper | Piper, Google free tier, ElevenLabs free tier, Azure free tier, fish.audio s2.1-pro-free |
+| **Text-to-Speech** | Azure AI Speech, ElevenLabs, fish.audio, Google TTS, Kling Official, OpenAI | Piper, Kokoro | Piper, Kokoro, Google free tier, ElevenLabs free tier, Azure free tier, fish.audio s2.1-pro-free |
 | **Music Generation** | ElevenLabs, Suno, Google Lyria | — | ElevenLabs free tier |
 | **Post-Production** | — | FFmpeg (compose, stitch, trim, mix, enhance, grade) | All free |
 | **Analysis** | — | WhisperX, Scene Detect, Frame Sampler, CLIP/BLIP-2 | All free |
