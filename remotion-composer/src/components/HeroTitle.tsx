@@ -23,6 +23,8 @@ type HeroTitleProps = {
    * scrim darkens the backdrop and cancels out the theme's dark text.
    */
   scrimBackground?: string;
+  /** Title font size in px (default 72); subtitle scales to 0.4x. */
+  fontSize?: number;
 };
 
 const DEFAULT_SCRIM =
@@ -36,12 +38,11 @@ export const HeroTitle: React.FC<HeroTitleProps> = ({
   subtitleColor = "#A78BFA",
   fontFamily = "Space Grotesk, Inter, system-ui, sans-serif",
   scrimBackground = DEFAULT_SCRIM,
+  fontSize = 72,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  // Staggered letter-by-letter spring
-  const titleChars = title.split("");
 
   return (
     <AbsoluteFill
@@ -55,7 +56,7 @@ export const HeroTitle: React.FC<HeroTitleProps> = ({
         {/* Main title with per-character spring */}
         <div
           style={{
-            fontSize: 72,
+            fontSize,
             fontWeight: 800,
             fontFamily,
             lineHeight: 1.2,
@@ -65,30 +66,37 @@ export const HeroTitle: React.FC<HeroTitleProps> = ({
             gap: 0,
           }}
         >
-          {titleChars.map((char, i) => {
-            const delay = i * 1.2;
-            const charSpring = spring({
-              frame: frame - delay,
-              fps,
-              config: { damping: 12, stiffness: 150 },
-            });
-
-            return (
-              <span
-                key={i}
-                style={{
-                  display: "inline-block",
-                  opacity: charSpring,
-                  transform: `translateY(${interpolate(charSpring, [0, 1], [30, 0])}px)`,
-                  color: i < 8 ? accentColor : textColor, // Accent first word
-                  whiteSpace: char === " " ? "pre" : undefined,
-                  minWidth: char === " " ? "0.3em" : undefined,
-                }}
-              >
-                {char}
-              </span>
-            );
-          })}
+          {/* Chars grouped per word (nowrap) so lines only break between words */}
+          {title.split(/( )/).reduce<{ start: number; word: string }[]>((acc, w) => {
+            const start = acc.length ? acc[acc.length - 1].start + acc[acc.length - 1].word.length : 0;
+            return [...acc, { start, word: w }];
+          }, []).filter((g) => g.word.length).map(({ start, word }) => (
+            <span key={start} style={{ display: "inline-flex", whiteSpace: "nowrap" }}>
+              {word.split("").map((char, j) => {
+                const i = start + j;
+                const charSpring = spring({
+                  frame: frame - i * 1.2,
+                  fps,
+                  config: { damping: 12, stiffness: 150 },
+                });
+                return (
+                  <span
+                    key={i}
+                    style={{
+                      display: "inline-block",
+                      opacity: charSpring,
+                      transform: `translateY(${interpolate(charSpring, [0, 1], [30, 0])}px)`,
+                      color: i < (title.indexOf(" ") + 1 || title.length) ? accentColor : textColor, // Accent first word
+                      whiteSpace: char === " " ? "pre" : undefined,
+                      minWidth: char === " " ? "0.3em" : undefined,
+                    }}
+                  >
+                    {char}
+                  </span>
+                );
+              })}
+            </span>
+          ))}
         </div>
 
         {/* Subtitle */}
@@ -97,11 +105,11 @@ export const HeroTitle: React.FC<HeroTitleProps> = ({
             style={{
               marginTop: 20,
               opacity: spring({
-                frame: frame - titleChars.length * 1.2 - 5,
+                frame: frame - title.length * 1.2 - 5,
                 fps,
                 config: { damping: 20 },
               }),
-              fontSize: 28,
+              fontSize: Math.round(fontSize * 0.4),
               fontWeight: 400,
               color: subtitleColor,
               fontFamily,
