@@ -109,12 +109,19 @@ def _session_client(credentials: Any) -> YouTubeClient:
 
 def _write_private(path: Path, text: str) -> None:
     """Write a 0600 file atomically: a crash mid-write never leaves a half-written token."""
-    tmp = path.with_name(f".{path.name}.tmp")
+    tmp = _tmp_path(path)
     tmp.unlink(missing_ok=True)
-    descriptor = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-        file.write(text)
-    os.replace(tmp, path)
+    try:
+        descriptor = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            file.write(text)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)  # gone after a good replace; never left behind by a failed one
+
+
+def _tmp_path(path: Path) -> Path:
+    return path.with_name(f".{path.name}.tmp")
 
 
 def _lasting_token_json(credentials: Any) -> str:
@@ -187,8 +194,9 @@ def login(
         title=channel["title"],
         reach_job={"id": job["id"], "first_seen": job["created_at"][:10]},
     )
-    store.save(data)
+    # Token first: if it can't be written, the saved channel stays as it was.
     _write_private(_token_path(kind), token_json)
+    store.save(data)
     return data
 
 
@@ -216,6 +224,7 @@ def disconnect() -> list[str]:
     report = []
     for kind in SCOPES:
         path = _token_path(kind)
+        _tmp_path(path).unlink(missing_ok=True)  # left by a crash mid-write
         if not path.exists():
             continue
         try:

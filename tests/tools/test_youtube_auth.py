@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import stat
 import traceback
 from types import SimpleNamespace
@@ -357,3 +358,40 @@ def test_first_login_without_a_refresh_token_saves_nothing(revoked):
     with pytest.raises(auth.YouTubeAuthError):
         sign_in(refresh=None)
     assert nothing_saved() and revoked == ["access-1"]
+
+
+def _token_replace_fails(real):
+    """os.replace that fails only for token files, as a full disk might; other saves still work."""
+    def replace(src, dst):
+        if Path(dst).parent == auth.CONFIG_DIR:
+            raise OSError("disk full")
+        return real(src, dst)
+    return replace
+
+
+def test_failed_token_write_changes_nothing_and_leaves_no_temp_file(revoked, monkeypatch):
+    first = sign_in()
+    before = (auth.CONFIG_DIR / "read.json").read_text()
+
+    monkeypatch.setattr(auth.os, "replace", _token_replace_fails(auth.os.replace))
+    with pytest.raises(OSError):
+        sign_in()
+    assert (auth.CONFIG_DIR / "read.json").read_text() == before
+    assert store.load() == first
+    assert not list(auth.CONFIG_DIR.glob(".*.tmp"))
+
+
+def test_failed_first_token_write_locks_no_channel(revoked, monkeypatch):
+    monkeypatch.setattr(auth.os, "replace", _token_replace_fails(auth.os.replace))
+    with pytest.raises(OSError):
+        sign_in()
+    assert nothing_saved()
+    assert not list(auth.CONFIG_DIR.glob(".*.tmp"))
+
+
+def test_disconnect_removes_a_temp_token_left_by_a_crash(revoked):
+    sign_in()
+    stray = auth.CONFIG_DIR / ".read.json.tmp"
+    stray.write_text("half a token")
+    auth.disconnect()
+    assert not stray.exists()
