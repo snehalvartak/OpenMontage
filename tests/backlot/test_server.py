@@ -254,3 +254,48 @@ class TestFindingsFixes:
         fake_video.write_bytes(b"\x00" * 4096)
         res = client.get("/thumb/vid/renders/final.mp4")
         assert res.status_code == 404  # never the raw video bytes (F-03)
+
+
+def _png_url(size=(4, 3)) -> str:
+    import base64, io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", size, "red").save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def test_review_issue_add_update_and_bad_png(client, projects_root):
+    project = _make_project(projects_root)
+    png = _png_url()
+    r = client.post("/api/project/film/review/issues", json={"png": png, "t": 1.5, "note": "hand clips"})
+    assert r.status_code == 200 and r.json()["n"] == 1 and r.json()["status"] == "open"
+    assert (project / "review" / "issue_001.png").is_file()
+    r = client.patch("/api/project/film/review/issues/1", json={"status": "fixed"})
+    assert r.json()["status"] == "fixed"
+    assert json.loads((project / "review" / "issues.json").read_text())[0]["status"] == "fixed"
+    assert client.patch("/api/project/film/review/issues/9", json={}).status_code == 404
+    assert client.post("/api/project/film/review/issues", json={"png": "nope"}).status_code == 400
+    assert client.get("/review/film").status_code == 200
+    import base64
+    whole = base64.b64decode(_png_url((64, 64)).split(",", 1)[1])
+    corrupt = bytearray(whole)
+    corrupt[40] ^= 0xFF  # flips a byte inside a chunk: CRC mismatch
+    bad = {
+        "data:image/png;base64,***": "bad base64",
+        "data:image/png;base64,aGVsbG8=": "not a png",
+        "data:image/png;base64,iVBORw0KGgo=": "signature only",
+        "data:image/png;base64," + base64.b64encode(whole[: len(whole) // 2]).decode(): "truncated",
+        "data:image/png;base64," + base64.b64encode(bytes(corrupt)).decode(): "corrupted",
+    }
+    for url, why in bad.items():
+        assert client.post("/api/project/film/review/issues", json={"png": url}).status_code == 400, why
+
+
+def test_review_refuses_review_dir_outside_project(client, projects_root, tmp_path):
+    project = _make_project(projects_root)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (project / "review").symlink_to(outside, target_is_directory=True)
+    r = client.post("/api/project/film/review/issues", json={"png": _png_url()})
+    assert r.status_code == 400
+    assert list(outside.iterdir()) == []

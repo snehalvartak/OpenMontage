@@ -850,9 +850,13 @@ function renderRenders(s) {
     }, `${r.path.split("/").pop()}${r.at_root ? " · root" : ""}`)),
     el("span", { style: "margin-left:auto" }, `${(current.size / 1048576).toFixed(1)} MB`),
   );
+  // The review page needs review/shots.json; show the link only once it exists.
+  const reviewLink = el("a", { class: "meta", href: `/review/${encodedProjectId}`, hidden: "", style: "margin-left:12px;color:var(--amber)" }, "Review & mark issues →");
+  fetch(mediaURL(s.project_id, "review/shots.json"), { cache: "no-store" }).then(r => { if (r.ok) reviewLink.hidden = false; }, () => {});
   return el("div", {},
     el("div", { class: "section-title" }, "Renders",
-      el("span", { class: "meta" }, `${renders.length} version${renders.length === 1 ? "" : "s"}`)),
+      el("span", { class: "meta" }, `${renders.length} version${renders.length === 1 ? "" : "s"}`),
+      reviewLink),
     el("div", { class: "render-hero" }, video),
     versions);
 }
