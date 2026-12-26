@@ -31,6 +31,7 @@
           "caption": { "type": "string", "description": "Subtitle line for HyperFrames text cards when subtitle is absent" },
           "title": { "type": "string" },
           "heroSubtitle": { "type": "string" },
+          "subtitleColor": { "type": "string" },
           "titleFontSize": { "type": "number" },
           "callout_type": { "type": "string", "enum": ["info", "warning", "tip", "quote"] },
           "leftLabel": { "type": "string" },

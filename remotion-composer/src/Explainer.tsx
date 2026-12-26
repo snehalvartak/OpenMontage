@@ -242,6 +242,7 @@ interface Cut {
   accentColor?: string;
   fontSize?: number;
   titleFontSize?: number;
+  subtitleColor?: string; // hero_title subtitle colour (default theme muted text)
   // Animation & transitions
   animation?: string;
   transition_in?: string;
@@ -433,6 +434,7 @@ const VideoScene: React.FC<{
   transitionDuration?: number;
   sceneDurationSeconds: number;
   backgroundColor?: string;
+  vignette?: boolean;
 }> = ({
   src,
   startFrom = 0,
@@ -441,6 +443,7 @@ const VideoScene: React.FC<{
   transitionDuration,
   sceneDurationSeconds,
   backgroundColor = "#0F172A",
+  vignette = true,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -479,7 +482,7 @@ const VideoScene: React.FC<{
         }}
         muted
       />
-      <Vignette />
+      {vignette && <Vignette />}
     </AbsoluteFill>
   );
 };
@@ -657,9 +660,10 @@ const SceneRenderer: React.FC<{ cut: Cut; theme: ThemeConfig; captionSafeBottom?
         subtitle={cut.heroSubtitle || cut.subtitle}
         accentColor={accent}
         textColor={textColor}
-        subtitleColor={theme.mutedTextColor}
+        subtitleColor={cut.subtitleColor || theme.mutedTextColor}
         scrimBackground={heroScrim(theme)}
         fontFamily={headingFont}
+        fontSize={cut.fontSize}
       />
     );
   }
@@ -799,6 +803,7 @@ const SceneRenderer: React.FC<{ cut: Cut; theme: ThemeConfig; captionSafeBottom?
         transitionDuration={cut.transition_duration}
         sceneDurationSeconds={cut.out_seconds - cut.in_seconds}
         backgroundColor={cut.backgroundColor}
+        vignette={cut.vignette ?? true}
       />,
     );
   }
