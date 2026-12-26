@@ -194,9 +194,20 @@ def login(
         title=channel["title"],
         reach_job={"id": job["id"], "first_seen": job["created_at"][:10]},
     )
-    # Token first: if it can't be written, the saved channel stays as it was.
-    _write_private(_token_path(kind), token_json)
-    store.save(data)
+    # Token first: if it can't be written, the saved channel stays as it was. If the channel
+    # can't be saved after it, put the previous token back, so a failed login changes nothing.
+    token_path = _token_path(kind)
+    previous = token_path.read_text(encoding="utf-8") if token_path.exists() else None
+    _write_private(token_path, token_json)
+    try:
+        store.save(data)
+    except BaseException:
+        if previous is None:  # first login: keep nothing, and cancel the access Google just gave
+            token_path.unlink(missing_ok=True)
+            _revoke(credentials.refresh_token or credentials.token)
+        else:
+            _write_private(token_path, previous)
+        raise
     return data
 
 

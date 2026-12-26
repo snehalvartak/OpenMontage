@@ -21,5 +21,8 @@ def load() -> dict[str, Any]:
 def save(data: dict[str, Any]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     temporary = DATA_DIR / "channel.json.tmp"
-    temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(temporary, DATA_DIR / "channel.json")
+    try:
+        temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(temporary, DATA_DIR / "channel.json")
+    finally:
+        temporary.unlink(missing_ok=True)  # gone after a good replace; never left by a failed one

@@ -395,3 +395,35 @@ def test_disconnect_removes_a_temp_token_left_by_a_crash(revoked):
     stray.write_text("half a token")
     auth.disconnect()
     assert not stray.exists()
+
+
+def _channel_replace_fails(real):
+    """os.replace that fails only for channel.json; token writes still work."""
+    def replace(src, dst):
+        if Path(dst).name == "channel.json":
+            raise OSError("disk full")
+        return real(src, dst)
+    return replace
+
+
+def test_first_login_whose_channel_save_fails_keeps_no_token(revoked, monkeypatch):
+    monkeypatch.setattr(store.os, "replace", _channel_replace_fails(store.os.replace))
+    with pytest.raises(OSError):
+        sign_in()
+    assert nothing_saved() and revoked == ["refresh-1"]
+    assert not (store.DATA_DIR / "channel.json.tmp").exists()
+
+
+def test_repeat_login_whose_channel_save_fails_restores_the_old_token(revoked, monkeypatch):
+    first = sign_in()
+    before = (auth.CONFIG_DIR / "read.json").read_text()
+    # the second login brings a different token
+    monkeypatch.setattr(auth, "_lasting_token_json", lambda credentials: before.replace("access-1", "access-2"))
+    monkeypatch.setattr(store.os, "replace", _channel_replace_fails(store.os.replace))
+    with pytest.raises(OSError):
+        sign_in()
+    assert (auth.CONFIG_DIR / "read.json").read_text() == before
+    assert store.load() == first
+    assert not (store.DATA_DIR / "channel.json.tmp").exists()
+    assert not list(auth.CONFIG_DIR.glob(".*.tmp"))
+    assert revoked == []  # the working sign-in stays usable
