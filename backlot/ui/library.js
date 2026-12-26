@@ -3,6 +3,7 @@ import { el, fmtAgo, getJSON, subscribe, thumbURL } from "/ui/lib.js";
 const grid = document.getElementById("grid");
 const THEME_KEY = "backlot.theme";
 let currentTheme = localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+let showArchived = false;
 
 function applyTheme(theme) {
   currentTheme = theme === "light" ? "light" : "dark";
@@ -26,7 +27,18 @@ function renderThemeToggle() {
   }, el("span", { class: "theme-toggle-icon", "aria-hidden": "true" }, currentTheme === "light" ? "☾" : "☀"));
 }
 
+// Projects with "archived": true in project.json are hidden unless toggled on.
+const archiveToggle = el("button", {
+  class: "series-archive-toggle",
+  type: "button",
+  onclick: () => {
+    showArchived = !showArchived;
+    render().catch(console.error);
+  },
+}, "");
+
 applyTheme(currentTheme);
+document.getElementById("liveBadge").before(archiveToggle);
 document.getElementById("liveBadge").before(renderThemeToggle());
 
 function miniRail(states) {
@@ -63,7 +75,7 @@ function card(p) {
   );
 
   const staticSuffix = new URLSearchParams(location.search).has("static") ? "?static=1" : "";
-  return el("a", { class: `lib-card${p.live ? " live-card" : ""}`, href: `/p/${p.project_id}${staticSuffix}`, style: "text-decoration:none;color:inherit" },
+  return el("a", { class: `lib-card${p.live ? " live-card" : ""}`, href: p.kind === "series" && !isStatic ? `/s/${encodeURIComponent(p.project_id)}` : `/p/${p.project_id}${staticSuffix}`, style: "text-decoration:none;color:inherit" },
     poster,
     el("div", { class: "lib-body" },
       el("h3", {}, (p.title || p.project_id).toUpperCase()),
@@ -163,7 +175,15 @@ function renderNav(current, bySeries, view) {
 }
 
 async function render() {
-  const projects = await getJSON("/api/projects");
+  const all = await getJSON("/api/projects");
+  const archivedCount = all.filter((p) => p.archived).length;
+  archiveToggle.textContent = showArchived ? "Hide archived" : `Show archived (${archivedCount})`;
+  archiveToggle.setAttribute("aria-pressed", showArchived ? "true" : "false");
+  archiveToggle.hidden = !archivedCount;
+  // A series folder (kind "series", opens /s/<id>) sits in the group its episodes name it by.
+  const projects = all
+    .filter((p) => showArchived || !p.archived)
+    .map((p) => (p.kind === "series" && !p.series ? { ...p, series: p.project_id } : p));
   const { items, bySeries } = group(projects);
   const current = params.get("series");
   const view = params.get("view");
