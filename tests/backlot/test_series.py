@@ -34,16 +34,16 @@ def fake_tree(tmp_path, monkeypatch):
     (series / "BIBLE.md").write_text("bible", encoding="utf-8")
     _write_json(series / "cast.json", {
         "kid": {
-            "fig": "art/kid",
+            "fig": "remotion-composer/public/art/kid",
             "noun": "kid",
-            "voice": {"ref": "art/kid.wav", "text": "hi"},
+            "voice": {"ref": "remotion-composer/public/art/kid.wav", "text": "hi"},
         },
         "ghost": {"fig": None, "noun": "ghost"},
     })
-    (root / "art").mkdir()
-    (root / "art" / "kid_head.png").write_bytes(b"png")
-    (root / "art" / "kid_body.png").write_bytes(b"png")
-    (root / "art" / "kid.wav").write_bytes(b"wav")
+    (root / "remotion-composer" / "public" / "art").mkdir(parents=True)
+    (root / "remotion-composer" / "public" / "art" / "kid_head.png").write_bytes(b"png")
+    (root / "remotion-composer" / "public" / "art" / "kid_body.png").write_bytes(b"png")
+    (root / "remotion-composer" / "public" / "art" / "kid.wav").write_bytes(b"wav")
     (series / "sets" / "park").mkdir(parents=True)
     (series / "sets" / "park" / "a.png").write_bytes(b"x")
     (series / "sets" / "park" / "check_x.png").write_bytes(b"x")
@@ -69,8 +69,8 @@ def fake_tree(tmp_path, monkeypatch):
 def test_series_files_whitelist(fake_tree):
     files = state_mod.series_files(fake_tree / "projects" / "show")
     assert set(files) == {"cast/kid/picture", "cast/kid/voice", "cast/kid/body"}
-    assert files["cast/kid/picture"] == fake_tree / "art" / "kid_head.png"
-    assert files["cast/kid/voice"] == fake_tree / "art" / "kid.wav"
+    assert files["cast/kid/picture"] == fake_tree / "remotion-composer" / "public" / "art" / "kid_head.png"
+    assert files["cast/kid/voice"] == fake_tree / "remotion-composer" / "public" / "art" / "kid.wav"
 
 
 def test_load_series_state_shape(fake_tree):
@@ -161,10 +161,10 @@ def test_series_state_404_for_plain_project(series_client):
 def test_series_file_serves_whitelisted(series_client, fake_tree):
     r = series_client.get("/api/series/show/file/cast/kid/picture")
     assert r.status_code == 200
-    assert r.content == (fake_tree / "art" / "kid_head.png").read_bytes()
+    assert r.content == (fake_tree / "remotion-composer" / "public" / "art" / "kid_head.png").read_bytes()
     r = series_client.get("/api/series/show/file/cast/kid/voice")
     assert r.status_code == 200
-    assert r.content == (fake_tree / "art" / "kid.wav").read_bytes()
+    assert r.content == (fake_tree / "remotion-composer" / "public" / "art" / "kid.wav").read_bytes()
 
 
 def test_series_file_rejects_unlisted(series_client):
@@ -190,3 +190,32 @@ def test_series_page_route(fake_tree, monkeypatch, tmp_path):
         assert r.status_code == 200
         assert "series" in r.text
         assert c.get("/s/nope").status_code == 404
+
+
+def test_series_files_stay_inside_asset_roots(tmp_path):
+    root = tmp_path
+    series = root / "projects" / "show"
+    (root / "secret").mkdir()
+    (root / "secret" / "x_head.png").write_bytes(b"png")
+    (root / "secret" / "key.wav").write_bytes(b"wav")
+    (root / "projects" / "ep" ).mkdir(parents=True)
+    (root / "projects" / "ep" / "notes.txt").write_text("hi")
+    _write_json(series / "cast.json", {
+        "a": {"fig": "secret/x", "voice": {"ref": "secret/key.wav"}},            # outside asset roots
+        "b": {"fig": "projects/../secret/x", "voice": {"ref": str(root / "secret" / "key.wav")}},  # traversal, absolute
+        "c": {"voice": {"ref": "projects/ep/notes.txt"}},                          # inside, but not audio
+    })
+    assert state_mod.series_files(series) == {}
+
+
+def test_series_gallery_and_episodes_stay_inside(tmp_path):
+    root = tmp_path
+    series = root / "projects" / "show"
+    (root / "projects" / "other" / "x").mkdir(parents=True)
+    _write_json(series / "series.json", {
+        "title": "Show", "sets": "../other", "props": "../../projects/other",
+        "subprojects": [{"project_id": "../other"}, {"project_id": ".hidden"}, {"nope": 1}],
+    })
+    data = state_mod.load_series_state(series)
+    assert data["sets"] == [] and data["props"] == []
+    assert [e.get("missing") for e in data["episodes"]] == [True, True]

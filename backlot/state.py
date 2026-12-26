@@ -747,8 +747,27 @@ def list_projects(projects_dir: Optional[Path] = None) -> list[dict[str, Any]]:
     return summaries
 
 
+_SERIES_AUDIO = {".wav", ".mp3", ".m4a", ".flac", ".ogg"}
+
+
+def _asset(root: Path, rel: str, suffixes: set[str]) -> Optional[Path]:
+    """root/rel if it is an existing file with an allowed suffix inside an asset root
+    (projects/ or remotion-composer/public/); else None. Stops cast.json pointing anywhere else."""
+    try:
+        f = (root / rel).resolve()
+    except (OSError, ValueError):
+        return None
+    if f.suffix.lower() not in suffixes or not f.is_file():
+        return None
+    for allowed in (root / "projects", root / "remotion-composer" / "public"):
+        if f.is_relative_to(allowed.resolve()):
+            return f
+    return None
+
+
 def series_files(series_dir: Path) -> dict[str, Path]:
-    """Whitelist of files a series page may serve that live OUTSIDE the series folder: key -> absolute path. Only existing files."""
+    """Whitelist of files a series page may serve that live OUTSIDE the series folder: key -> absolute path.
+    Only existing PNG layers and audio clips under projects/ or remotion-composer/public/."""
     root = series_dir.resolve().parent.parent  # <root>/projects/<id>
     cast = _read_json(series_dir / "cast.json") or {}
     files: dict[str, Path] = {}
@@ -756,25 +775,27 @@ def series_files(series_dir: Path) -> dict[str, Path]:
         if not isinstance(m, dict):
             continue
         fig = m.get("fig")
-        if fig:
+        if isinstance(fig, str) and fig:
             # Same-size layers; stack order bottom->top is arm, head (picture), body (hybrid.py figure()).
             for key, suffix in (("arm", "_arm.png"), ("picture", "_head.png"), ("body", "_body.png")):
-                layer = root / f"{fig}{suffix}"
-                if layer.is_file():
+                layer = _asset(root, f"{fig}{suffix}", {".png"})
+                if layer:
                     files[f"cast/{cid}/{key}"] = layer
         voice = m.get("voice") or {}
         ref = voice.get("ref") if isinstance(voice, dict) else None
-        if ref:
-            wav = root / ref
-            if wav.is_file():
+        if isinstance(ref, str) and ref:
+            wav = _asset(root, ref, _SERIES_AUDIO)
+            if wav:
                 files[f"cast/{cid}/voice"] = wav
     return files
 
 
 def _gallery(series_dir: Path, sub: Optional[str]) -> list[dict[str, Any]]:
     """One entry per subdirectory of series_dir/sub, with its first preview PNG."""
-    if not sub or not (series_dir / sub).is_dir():
+    if not isinstance(sub, str) or not sub or not (series_dir / sub).is_dir():
         return []
+    if not (series_dir / sub).resolve().is_relative_to(series_dir.resolve()):
+        return []  # sets/props must be folders inside the series
     items = []
     for d in sorted((series_dir / sub).iterdir(), key=lambda p: p.name):
         if not d.is_dir() or d.name.startswith(("_", ".")):
@@ -797,9 +818,12 @@ def load_series_state(series_dir: Path) -> dict[str, Any]:
     bible = s.get("bible")
     episodes = []
     for item in s.get("subprojects") or []:
-        pid = item["project_id"]
+        pid = item.get("project_id") if isinstance(item, dict) else None
+        if not isinstance(pid, str) or not pid:
+            continue
         p = series_dir.parent / pid
-        if p.is_dir():
+        # A sibling project folder only: no paths, no hidden or internal folders.
+        if Path(pid).name == pid and not pid.startswith(("_", ".")) and p.is_dir():
             episodes.append({**summarize_project(p), "kind": item.get("kind"), "episode": item.get("episode")})
         else:
             episodes.append({"project_id": pid, "kind": item.get("kind"), "episode": item.get("episode"), "missing": True})
