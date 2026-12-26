@@ -88,3 +88,10 @@ export function acting(who: string, t: number, p: PuppetSampleProps) {
   }
   return { env, speaking, breathe, blink, headTilt, headLift, hop, lean, point, x, facing };
 }
+
+// Defaults that render (as an empty stage) with no input props; each composition overrides what it needs.
+export const PUPPET_DEFAULTS: PuppetSampleProps = {
+  style: "cutout", dir: "", plate: "", audio: "", total: 10,
+  cast: {}, order: [], moves: [], lines: [], beats: [], blinks: {},
+  shots: [{ t0: 0, zoom: 1, cx: 960, cy: 540 }], rig: {},
+};

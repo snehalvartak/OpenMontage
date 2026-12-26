@@ -17,6 +17,7 @@ import { CaptionOverlay, WordCaption } from "./components/CaptionOverlay";
 import { CollageBurst, CollageBurstProps } from "./CollageBurst";
 import { LyricOverlay, LyricOverlayProps, calculateLyricOverlayMetadata } from "./LyricOverlay";
 import { PuppetSample, PuppetSampleProps } from "./puppet/PuppetSample";
+import { PUPPET_DEFAULTS } from "./puppet/acting";
 import { Reel } from "./Reel";
 import { toFrame } from "./frames";
 import { Quiz } from "./Quiz";
@@ -167,7 +168,7 @@ export const Root: React.FC = () => {
         fps={30}
         width={1920}
         height={1080}
-        defaultProps={{ style: "cutout", dir: "", plate: "", audio: "", total: 10, cast: {}, order: [], moves: [], lines: [], beats: [], blinks: {}, shots: [{ t0: 0, zoom: 1, cx: 960, cy: 540 }], rig: {} } as unknown as Record<string, unknown>}
+        defaultProps={PUPPET_DEFAULTS as unknown as Record<string, unknown>}
         calculateMetadata={({ props }) => ({ durationInFrames: Math.round(((props as { total?: number }).total ?? 10) * 30) })}
       />
       <Composition

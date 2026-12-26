@@ -1,6 +1,7 @@
 import React from "react";
 import { Composition, registerRoot } from "remotion";
-import { PuppetSample, type PuppetSampleProps } from "./PuppetSample";
+import { PuppetSample } from "./PuppetSample";
+import { PUPPET_DEFAULTS } from "./acting";
 
 const Root = () => (
   <Composition
@@ -11,7 +12,7 @@ const Root = () => (
     fps={30}
     durationInFrames={234}
     calculateMetadata={({ props }) => ({ durationInFrames: Math.round(props.total * 30) })}
-    defaultProps={{ total: 7.8 } as PuppetSampleProps}
+    defaultProps={{ ...PUPPET_DEFAULTS, total: 7.8 }}
   />
 );
 
