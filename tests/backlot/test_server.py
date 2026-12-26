@@ -268,3 +268,16 @@ def test_review_issue_add_update_and_bad_png(client, projects_root):
     assert client.patch("/api/project/film/review/issues/9", json={}).status_code == 404
     assert client.post("/api/project/film/review/issues", json={"png": "nope"}).status_code == 400
     assert client.get("/review/film").status_code == 200
+    bad = {"data:image/png;base64,***": "bad base64", "data:image/png;base64,aGVsbG8=": "not a png"}
+    for url in bad:
+        assert client.post("/api/project/film/review/issues", json={"png": url}).status_code == 400
+
+
+def test_review_refuses_review_dir_outside_project(client, projects_root, tmp_path):
+    project = _make_project(projects_root)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (project / "review").symlink_to(outside, target_is_directory=True)
+    r = client.post("/api/project/film/review/issues", json={"png": "data:image/png;base64,iVBORw0KGgo="})
+    assert r.status_code == 400
+    assert list(outside.iterdir()) == []

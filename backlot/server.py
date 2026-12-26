@@ -292,14 +292,19 @@ def create_app() -> FastAPI:
     @app.post("/api/project/{project_id}/review/issues")
     async def add_issue(project_id: str, request: Request) -> dict:
         body = await request.json()
-        review = _safe_project_dir(project_id) / "review"
-        review.mkdir(exist_ok=True)
+        png = str(body.get("png", ""))
+        if not png.startswith("data:image/png;base64,") or len(png) > _MAX_ISSUE_PNG * 4 // 3 + 64:
+            raise HTTPException(status_code=400, detail="png data URL (<= 20 MB) required")
+        try:
+            data = base64.b64decode(png.split(",", 1)[1], validate=True)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="png is not valid base64")
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise HTTPException(status_code=400, detail="not a PNG image")
+        review = _review_dir(project_id, create=True)
         issues = _read_issues(review)
         n = max((i["n"] for i in issues), default=0) + 1
-        png = str(body.get("png", ""))
-        if not png.startswith("data:image/png;base64,"):
-            raise HTTPException(status_code=400, detail="png data URL required")
-        (review / f"issue_{n:03d}.png").write_bytes(base64.b64decode(png.split(",", 1)[1]))
+        (review / f"issue_{n:03d}.png").write_bytes(data)
         issue = {"n": n, "status": "open", "created": time.strftime("%Y-%m-%d %H:%M:%S"),
                  "image": f"review/issue_{n:03d}.png",
                  **{k: body.get(k) for k in ("t", "shot", "kf", "kf_path", "note", "action")}}
@@ -310,7 +315,7 @@ def create_app() -> FastAPI:
     @app.patch("/api/project/{project_id}/review/issues/{n}")
     async def update_issue(project_id: str, n: int, request: Request) -> dict:
         body = await request.json()
-        review = _safe_project_dir(project_id) / "review"
+        review = _review_dir(project_id)
         issues = _read_issues(review)
         hit = next((i for i in issues if i["n"] == n), None)
         if hit is None:
@@ -369,6 +374,22 @@ def _safe_project_dir(project_id: str) -> Path:
     if not project_dir.is_dir():
         raise HTTPException(status_code=404, detail=f"unknown project: {project_id}")
     return project_dir
+
+
+_MAX_ISSUE_PNG = 20 * 1024 * 1024
+
+
+def _review_dir(project_id: str, create: bool = False) -> Path:
+    """projects/<id>/review, refusing a review dir (e.g. a symlink) that resolves outside the project."""
+    project_dir = _safe_project_dir(project_id)
+    review = project_dir / "review"
+    if create:
+        review.mkdir(exist_ok=True)
+    try:
+        review.resolve().relative_to(project_dir.resolve())
+    except ValueError:
+        raise HTTPException(status_code=400, detail="review dir is outside the project")
+    return review
 
 
 def _read_issues(review: Path) -> list:

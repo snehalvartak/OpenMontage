@@ -35,7 +35,8 @@ canvas.addEventListener("pointermove", e => {
 canvas.addEventListener("pointerup", () => { drawing = null; });
 const clearMarks = () => ctx.clearRect(0, 0, canvas.width, canvas.height);
 const toggle = () => (video.paused ? (clearMarks(), video.play()) : video.pause());
-const step = d => { video.pause(); video.currentTime = Math.max(0, video.currentTime + d / 24); };
+const fps = timeline.fps || 24;   // shots.json may carry the render fps; BF renders are 24, Remotion compositions 30
+const step = d => { video.pause(); video.currentTime = Math.max(0, video.currentTime + d / fps); };
 const seek = t => { video.pause(); clearMarks(); video.currentTime = t; };
 
 const clock = el("span", { class: "mono" }, "0:00.00");
