@@ -17,6 +17,7 @@ import { CaptionOverlay, WordCaption } from "./components/CaptionOverlay";
 import { CollageBurst, CollageBurstProps } from "./CollageBurst";
 import { LyricOverlay, LyricOverlayProps, calculateLyricOverlayMetadata } from "./LyricOverlay";
 import { Reel } from "./Reel";
+import { toFrame } from "./frames";
 import { Quiz } from "./Quiz";
 
 // ---------------------------------------------------------------------------
@@ -146,7 +147,7 @@ export const Root: React.FC = () => {
         width={1920}
         height={1080}
         defaultProps={{ total: 10, bg: "", questions: [] } as unknown as Record<string, unknown>}
-        calculateMetadata={({ props }) => ({ durationInFrames: Math.round(((props as { total?: number }).total ?? 10) * 30) })}
+        calculateMetadata={({ props }) => ({ durationInFrames: toFrame((props as { total?: number }).total ?? 10, 30) })}
       />
       <Composition
         id="Reel"
@@ -156,7 +157,7 @@ export const Root: React.FC = () => {
         width={1080}
         height={1920}
         defaultProps={{ videoSrc: "", total: 10, words: [], texts: [] } as unknown as Record<string, unknown>}
-        calculateMetadata={({ props }) => ({ durationInFrames: Math.round(((props as { total?: number }).total ?? 10) * 30) })}
+        calculateMetadata={({ props }) => ({ durationInFrames: toFrame((props as { total?: number }).total ?? 10, 30) })}
       />
       <Composition
         id="Explainer"
