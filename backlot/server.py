@@ -17,6 +17,7 @@ import math
 import re
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager, suppress
@@ -447,6 +448,10 @@ def create_app() -> FastAPI:
                                     start_new_session=True)
         _JOB = {"id": jid, "pid": pid, "action": action, "scene": scene, "sid": sid,
                 "started": time.time(), "proc": proc, "out": out, "log": log}
+        # Server-side watchdog: the timeout holds even when no browser is polling.
+        watchdog = threading.Timer(_JOB_TIMEOUT_S, _reap_stuck_job, kwargs={"job": _JOB})
+        watchdog.daemon = True
+        watchdog.start()
         return {"job": jid}
 
     # ---- UI ------------------------------------------------------------
@@ -550,13 +555,16 @@ _USE_RUNNING = False  # a synchronous "use" is in flight
 _JOB_TIMEOUT_S = 2 * 60 * 60
 
 
-def _reap_stuck_job() -> None:
-    """Kill the background job (and its process group) once it has run past _JOB_TIMEOUT_S."""
-    if _JOB is None or _JOB["proc"].poll() is not None:
+def _reap_stuck_job(job: dict | None = None) -> None:
+    """Kill a background job (and its process group) that ran past _JOB_TIMEOUT_S.
+    The watchdog timer passes its own job; request handlers check the current one."""
+    if job is None:
+        job = _JOB
+        if job is None or time.time() - job["started"] < _JOB_TIMEOUT_S:
+            return
+    if job["proc"].poll() is not None:
         return
-    if time.time() - _JOB["started"] < _JOB_TIMEOUT_S:
-        return
-    proc = _JOB["proc"]
+    proc = job["proc"]
     try:
         if hasattr(_os, "killpg"):
             _os.killpg(proc.pid, 9)
@@ -565,7 +573,7 @@ def _reap_stuck_job() -> None:
     except ProcessLookupError:
         pass
     proc.wait(timeout=10)
-    _JOB["timed_out"] = True
+    job["timed_out"] = True
 
 
 def _studio_busy() -> bool:

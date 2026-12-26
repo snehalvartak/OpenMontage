@@ -439,10 +439,11 @@ function renderJob() {
   if (j.running) {
     const elapsed = fmtDuration(Date.now() / 1000 - j.started);
     const est = estimateFor(j);
-    ui.jobText.replaceChildren(`running ${j.action} · ${j.sid} · ${elapsed}${est ? `/~${est}` : ""}`);
+    const where = j.pid === pid ? "" : `${j.pid} · `;   // another episode's job still shows: the GPU is busy
+    ui.jobText.replaceChildren(`running ${where}${j.action} · ${j.sid} · ${elapsed}${j.pid === pid && est ? `/~${est}` : ""}`);
   } else {
     const ok = j.returncode === 0 && !j.result?.error;
-    ui.jobText.replaceChildren(`last ${j.action} · ${j.sid} · ${ok ? "finished" : "failed"}`);
+    ui.jobText.replaceChildren(`last ${j.pid === pid ? "" : `${j.pid} · `}${j.action} · ${j.sid} · ${ok ? "finished" : "failed"}`);
   }
   ui.jobLog.replaceChildren(...(j.log_tail || []).slice(-3).map((line) => el("div", {}, line)));
 }
@@ -481,7 +482,8 @@ async function pollJob() {
   renderJob();
   if (job && !job.running && job.job !== state.doneJob) {
     state.doneJob = job.job;
-    await onJobDone(job);
+    // One GPU job slot is shared by every episode: only our own finished job may reload shots or pick a take.
+    if (job.pid === pid) await onJobDone(job);
   }
   updateButtons();
   clearTimeout(pollTimer);

@@ -6,6 +6,7 @@ Uses a fake adapter CLI only; the real studio_cli.py is never invoked here.
 from __future__ import annotations
 
 import json
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -22,6 +23,9 @@ cmd = argv[2]
 if cmd == "list":
     print(json.dumps({"episode": argv[1], "scenes": []}))
 elif cmd == "take":
+    import subprocess
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(3)"])  # like a render
+    open("take_child.pid", "w").write(str(child.pid))
     time.sleep(1.5)
     print(json.dumps({"n": 1, "mp4": "studio/x/take_001.mp4", "status": "ok 1s"}))
 elif cmd == "use":
@@ -149,3 +153,21 @@ def test_stuck_job_is_killed_after_timeout(client, monkeypatch):
     assert state["job"] == jid and state["running"] is False and state["timed_out"] is True
     # the slot is free again
     assert client.post("/api/studio/ep1/jobs", json={"action": "take", "scene": "s1", "sid": "a"}).status_code == 200
+
+
+def test_watchdog_kills_a_stuck_job_and_its_children_without_polling(client, studio_root, monkeypatch):
+    monkeypatch.setattr(server_mod, "_JOB_TIMEOUT_S", 0.5)
+    assert client.post("/api/studio/ep1/jobs", json={"action": "take", "scene": "s1", "sid": "a"}).status_code == 200
+    time.sleep(1.0)  # no GET /api/studio/job in between
+    job = server_mod._JOB
+    assert job["proc"].poll() is not None and job["timed_out"] is True
+    child = int((studio_root / "take_child.pid").read_text())
+    deadline = time.time() + 3
+    while time.time() < deadline:
+        try:
+            os.kill(child, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        raise AssertionError("the render child outlived the timeout")
