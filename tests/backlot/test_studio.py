@@ -6,7 +6,6 @@ Uses a fake adapter CLI only; the real studio_cli.py is never invoked here.
 from __future__ import annotations
 
 import json
-import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -24,8 +23,8 @@ if cmd == "list":
     print(json.dumps({"episode": argv[1], "scenes": []}))
 elif cmd == "take":
     import subprocess
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(3)"])  # like a render
-    open("take_child.pid", "w").write(str(child.pid))
+    # like a render: a child that marks the take done if it is still alive after 1.5 s
+    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1.5); open('take_child.done', 'w')"])
     time.sleep(1.5)
     print(json.dumps({"n": 1, "mp4": "studio/x/take_001.mp4", "status": "ok 1s"}))
 elif cmd == "use":
@@ -161,13 +160,6 @@ def test_watchdog_kills_a_stuck_job_and_its_children_without_polling(client, stu
     time.sleep(1.0)  # no GET /api/studio/job in between
     job = server_mod._JOB
     assert job["proc"].poll() is not None and job["timed_out"] is True
-    child = int((studio_root / "take_child.pid").read_text())
-    deadline = time.time() + 3
-    while time.time() < deadline:
-        try:
-            os.kill(child, 0)
-        except ProcessLookupError:
-            break
-        time.sleep(0.1)
-    else:
-        raise AssertionError("the render child outlived the timeout")
+    # A killed child never writes its marker. (Checking the pid instead is flaky: a zombie still answers.)
+    time.sleep(1.5)
+    assert not (studio_root / "take_child.done").exists(), "the render child outlived the timeout"
