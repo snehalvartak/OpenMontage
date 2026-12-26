@@ -9,6 +9,7 @@ Copy these from `.env.example` to `.env`:
 | Setting | Meaning |
 |---|---|
 | `YOUTUBE_CHANNEL_HANDLE` | Your channel, such as `@YourChannel`. A sign-in to any other channel is refused. |
+| `YOUTUBE_PROJECT_PREFIX` | Optional. Only projects whose ID starts with this, such as `my-show-`, can be linked. Blank allows all. |
 
 ## Set up
 
@@ -20,6 +21,13 @@ Copy these from `.env.example` to `.env`:
 6. Sign in: `.venv/bin/python -m tools._youtube.cli login read`. Choose your channel and tick every box.
 
 Signing in also switches on YouTube's daily thumbnail reports for the channel.
+
+## Link videos to projects
+
+Use the `youtube_analytics` tool:
+
+1. `{"operation": "link"}` suggests a project for each video and saves nothing. It only calls something a match when the episode number and the length both agree.
+2. `{"operation": "link", "links": {"<video id>": "<project id>"}}` saves the links you confirmed. Use `null` for a video that wasn't made in OpenMontage.
 
 ## Where things are kept
 
