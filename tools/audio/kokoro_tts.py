@@ -12,6 +12,7 @@ works offline.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -112,6 +113,10 @@ class KokoroTTS(BaseTool):
 
     @classmethod
     def _has_kokoro(cls, py: str) -> bool:
+        if py == sys.executable:
+            # Same interpreter: find_spec locates the package without importing it (no torch load,
+            # no subprocess), like piper_tts's shutil.which check.
+            return importlib.util.find_spec("kokoro") is not None
         if py not in cls._CHECKED:
             try:
                 probe = subprocess.run(

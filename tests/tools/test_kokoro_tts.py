@@ -1,4 +1,5 @@
 """KokoroTTS: runs in the project interpreter (or KOKORO_PYTHON) once `kokoro` is importable there."""
+import importlib.util
 import json
 import subprocess
 import sys
@@ -20,8 +21,11 @@ def clean(monkeypatch):
 
 
 def fake_subprocess(monkeypatch, has_kokoro=True):
-    """Answer the find_spec probe, and write the wav for generation calls."""
+    """Answer the find_spec check (in-process or probe), and write the wav for generation calls."""
     seen = {}
+    real_find_spec = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec",
+                        lambda name, *a: (object() if has_kokoro else None) if name == "kokoro" else real_find_spec(name, *a))
 
     def run(cmd, input=None, **kw):
         if "find_spec" in cmd[-1]:
@@ -42,8 +46,19 @@ def test_identity_and_free():
 
 def test_defaults_to_project_interpreter(monkeypatch):
     fake_subprocess(monkeypatch)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("status must not start a process"))
     assert KokoroTTS._python() == sys.executable
     assert KokoroTTS().get_status() == ToolStatus.AVAILABLE
+
+
+def test_override_interpreter_is_probed_once(monkeypatch, tmp_path):
+    py = tmp_path / "python"; py.write_text("")
+    monkeypatch.setenv("KOKORO_PYTHON", str(py))
+    probes = []
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: probes.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    assert KokoroTTS().get_status() == ToolStatus.AVAILABLE
+    assert KokoroTTS().get_status() == ToolStatus.AVAILABLE
+    assert len(probes) == 1 and probes[0][0] == str(py)
 
 
 def test_unavailable_when_kokoro_not_installed(monkeypatch):
