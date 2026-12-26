@@ -16,6 +16,9 @@ import { ProductReveal, ProductRevealProps } from "./components/ProductReveal";
 import { CaptionOverlay, WordCaption } from "./components/CaptionOverlay";
 import { CollageBurst, CollageBurstProps } from "./CollageBurst";
 import { LyricOverlay, LyricOverlayProps, calculateLyricOverlayMetadata } from "./LyricOverlay";
+import { Reel } from "./Reel";
+import { toFrame } from "./frames";
+import { Quiz } from "./Quiz";
 
 // ---------------------------------------------------------------------------
 // Theme System — prevents every video from looking like dark fintech
@@ -136,6 +139,26 @@ const calculateMetadata: CalculateMetadataFunction<ExplainerProps> = async ({
 export const Root: React.FC = () => {
   return (
     <>
+      <Composition
+        id="Quiz"
+        component={Quiz as unknown as React.FC<Record<string, unknown>>}
+        durationInFrames={300}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{ total: 10, bg: "", questions: [] } as unknown as Record<string, unknown>}
+        calculateMetadata={({ props }) => ({ durationInFrames: toFrame((props as { total?: number }).total ?? 10, 30) })}
+      />
+      <Composition
+        id="Reel"
+        component={Reel as unknown as React.FC<Record<string, unknown>>}
+        durationInFrames={300}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={{ videoSrc: "", total: 10, words: [], texts: [] } as unknown as Record<string, unknown>}
+        calculateMetadata={({ props }) => ({ durationInFrames: toFrame((props as { total?: number }).total ?? 10, 30) })}
+      />
       <Composition
         id="Explainer"
         component={Explainer}
