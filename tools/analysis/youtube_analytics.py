@@ -46,8 +46,11 @@ def video_seconds(path: Path) -> float | None:
 
 
 def episode_id(text: str) -> tuple[int | None, int] | None:
-    """(season, episode) from "S01E03"; (None, episode) from "Ep 3" / "Episode 3"; else None."""
-    match = re.search(r"(?i)\bs0*(\d+)e0*(\d+)\b", text)
+    """(season, episode) from "S01E03", "Season 2 Episode 1", "Season 2, Ep. 1", "S2 Ep 1";
+    (None, episode) from "Ep 3" / "Episode 3"; else None."""
+    match = re.search(
+        r"(?i)\b(?:s|season)\s*0*(\d+)\s*[,:|\-–—]?\s*(?:e|ep|episode)\.?\s*0*(\d+)\b", text
+    )
     if match:
         return int(match.group(1)), int(match.group(2))
     match = re.search(r"(?i)\bep(?:isode)?\.?\s*0*(\d+)\b", text)

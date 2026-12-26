@@ -25,12 +25,15 @@ PROJECTS = [
 def test_episode_id():
     texts = (E01["title"], E02["title"], E03["title"], "sample-show-s01e03", "S02E12: X", "Deep 5 fun")
     assert [episode_id(t) for t in texts] == [(None, 1), (None, 2), (None, 3), (1, 3), (2, 12), None]
+    long_form = ("Show Season 2 Episode 1", "Show season 2, Ep. 1", "Show S2 Ep 1", "Show Season 02 - Episode 01")
+    assert [episode_id(t) for t in long_form] == [(2, 1)] * 4
 
 
 def test_another_season_is_not_a_match():
     s2e3 = {"id": "video-s2e3", "duration_seconds": 460, "title": "Sample Show S02E03"}
     got = propose([s2e3], PROJECTS)[0]
     assert got["match"] is None and got["candidates"] == []
+    assert propose([{**s2e3, "title": "Sample Show Season 2 Episode 3"}], PROJECTS)[0]["match"] is None
     s1e3 = {**s2e3, "title": "Sample Show S01E03"}
     assert propose([s1e3], PROJECTS)[0]["match"] == "sample-show-s01e03"
 
