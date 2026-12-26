@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
+from pathlib import Path
 from typing import Any
 
 from lib.paths import PROJECTS_DIR
 from tools._youtube import auth, store
 from tools._youtube.client import YouTubeAPIError
-from tools.analysis import video_understand
 from tools.base_tool import (
     BaseTool,
     Determinism,
@@ -28,20 +29,42 @@ from tools.base_tool import (
 
 _SAME_LENGTH = 1.0  # seconds; YouTube shows lengths rounded to a whole second
 
-video_seconds = video_understand.VideoUnderstand._video_duration_seconds
 
 
-def episode_number(text: str) -> int | None:
-    match = re.search(r"(?i)\b(?:s\d+e|ep(?:isode)?\.?\s*)0*(\d+)\b", text)
-    return int(match.group(1)) if match else None
+def video_seconds(path: Path) -> float | None:
+    """Length via ffprobe, or None when it can't be read. Own copy: no tie to another tool's private helper."""
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+            capture_output=True, text=True, timeout=30,
+        ).stdout.strip()
+        seconds = float(out)
+        return seconds if seconds > 0 else None
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return None
+
+
+def episode_id(text: str) -> tuple[int | None, int] | None:
+    """(season, episode) from "S01E03"; (None, episode) from "Ep 3" / "Episode 3"; else None."""
+    match = re.search(r"(?i)\bs0*(\d+)e0*(\d+)\b", text)
+    if match:
+        return int(match.group(1)), int(match.group(2))
+    match = re.search(r"(?i)\bep(?:isode)?\.?\s*0*(\d+)\b", text)
+    return (None, int(match.group(1))) if match else None
+
+
+def _same_episode(a: tuple[int | None, int], b: tuple[int | None, int] | None) -> bool:
+    """Same episode number, and the same season whenever both name one."""
+    return b is not None and a[1] == b[1] and (a[0] is None or b[0] is None or a[0] == b[0])
 
 
 def propose(videos: list[dict[str, Any]], projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Suggest a project per video. A match needs the episode number and the length."""
     proposals = []
     for video in videos:
-        episode = episode_number(video["title"])
-        same_episode = [p for p in projects if episode in (None, episode_number(p["id"]))]
+        episode = episode_id(video["title"])
+        same_episode = [p for p in projects if episode is None or _same_episode(episode, episode_id(p["id"]))]
         fits = sorted(
             p["id"]
             for p in same_episode
@@ -70,7 +93,7 @@ def _project_ids() -> list[str]:
     prefix = _prefix()
     return sorted(
         p.name for p in PROJECTS_DIR.glob(f"{prefix}*")
-        if p.is_dir() and p.name != f"{prefix}series"
+        if p.is_dir() and p.name != f"{prefix}series" and not p.name.startswith(("_", "."))  # as Backlot
     )
 
 

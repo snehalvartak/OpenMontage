@@ -3,7 +3,7 @@ import pytest
 from tools._youtube import auth, store
 from tools._youtube.client import YouTubeAPIError
 from tools.analysis import youtube_analytics
-from tools.analysis.youtube_analytics import YouTubeAnalytics, episode_number, propose
+from tools.analysis.youtube_analytics import YouTubeAnalytics, episode_id, propose
 
 # Three ways a channel might number its episodes.
 E01 = {"id": "video-ep1", "duration_seconds": 333,
@@ -22,9 +22,17 @@ PROJECTS = [
 ]
 
 
-def test_episode_number():
-    texts = (E01["title"], E02["title"], E03["title"], "sample-show-s01e03", "S01E12: X", "Deep 5 fun")
-    assert [episode_number(t) for t in texts] == [1, 2, 3, 3, 12, None]
+def test_episode_id():
+    texts = (E01["title"], E02["title"], E03["title"], "sample-show-s01e03", "S02E12: X", "Deep 5 fun")
+    assert [episode_id(t) for t in texts] == [(None, 1), (None, 2), (None, 3), (1, 3), (2, 12), None]
+
+
+def test_another_season_is_not_a_match():
+    s2e3 = {"id": "video-s2e3", "duration_seconds": 460, "title": "Sample Show S02E03"}
+    got = propose([s2e3], PROJECTS)[0]
+    assert got["match"] is None and got["candidates"] == []
+    s1e3 = {**s2e3, "title": "Sample Show S01E03"}
+    assert propose([s1e3], PROJECTS)[0]["match"] == "sample-show-s01e03"
 
 
 def test_matches_by_episode_and_length():
@@ -120,6 +128,7 @@ def test_without_a_prefix_every_project_can_be_linked(channel, monkeypatch):
     result = link(links={E01["id"]: "other-project"})
     assert result.success, result.error
     assert store.load()["links"] == {E01["id"]: "other-project"}
+    assert not link(links={E02["id"]: "_youtube"}).success  # internal folders are never projects
 
 
 def test_not_signed_in(tmp_path, monkeypatch):
