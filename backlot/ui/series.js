@@ -54,12 +54,15 @@ function episodeCard(ep) {
     el("span", { class: "chip" }, ep.kind),
     ep.episode != null ? el("span", { class: "chip" }, `Ep ${ep.episode}`) : null,
     ep.render_count > 0 ? el("span", { class: "chip" }, `${ep.render_count} renders`) : null,
+    ep.kind === "episode" ? el("a", { class: "chip", href: `/studio/${encodeURIComponent(ep.project_id)}` }, "Open Studio") : null,
   );
-  return el("a", { class: "lib-card", href: `/p/${encodeURIComponent(ep.project_id)}`, style: "text-decoration:none;color:inherit" },
+  const board = el("a", { href: `/p/${encodeURIComponent(ep.project_id)}`, style: "text-decoration:none;color:inherit" },
     poster,
-    el("div", { class: "lib-body" },
-      el("h3", {}, (ep.title || ep.project_id).toUpperCase()),
-      meta),
+    el("div", { class: "lib-body" }, el("h3", {}, (ep.title || ep.project_id).toUpperCase())),
+  );
+  return el("div", { class: "lib-card" },
+    board,
+    el("div", { class: "lib-body" }, meta),
   );
 }
 
