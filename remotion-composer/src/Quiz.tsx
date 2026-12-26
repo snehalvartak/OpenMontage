@@ -3,6 +3,7 @@
 import React from "react";
 import { AbsoluteFill, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { loadFont } from "@remotion/google-fonts/Fredoka";
+import { span } from "./frames";
 const { fontFamily } = loadFont("normal", { weights: ["600", "700"], subsets: ["latin"] });
 
 export interface QuizOption { letter: string; text: string; img: string; at: number }
@@ -13,12 +14,6 @@ export interface QuizQuestion { n: number; of: number; question: string; options
 export interface QuizCard { title: string; accent: string; subtitle: string; bg: string; start: number; len: number; medal?: string; lines?: string[]; titleSize?: number }   // titleSize: px, default 150 (long titles overflow at 150)
 // countdown = first number of the ring (3 = E01, 5 for E02 challenge cards); reveal=false stops the card before the green reveal/banner; badge replaces "CHALLENGE n of N".
 export interface QuizProps { total: number; bg: string; questions: QuizQuestion[]; intro?: QuizCard; award?: QuizCard; countdown?: number; reveal?: boolean; badge?: string }
-
-// Round absolute start and end frames, not start and length, so back-to-back segments never gap or overlap by a frame.
-const span = (start: number, len: number, fps: number) => {
-  const from = Math.round(start * fps);
-  return { from, durationInFrames: Math.max(1, Math.round((start + len) * fps) - from) };
-};
 
 const INK = "#1B1A2A"; const BADGE = ["#2F7DE1", "#FF8A1F", "#8E5BD8"]; const GREEN = "#2BB673";
 

@@ -1,6 +1,7 @@
 // 9:16 social reel: base video + chunky word-pop captions (kept above the Reels UI zone) + timed sticker texts.
 import React from "react";
 import { AbsoluteFill, OffthreadVideo, Sequence, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { toFrame } from "./frames";
 import { loadFont } from "@remotion/google-fonts/LuckiestGuy";
 const { fontFamily } = loadFont();
 
@@ -53,7 +54,7 @@ export const Reel: React.FC<ReelProps> = ({ videoSrc, words, texts, captionTop }
         return <Sequence key={`c${i}`} from={a} durationInFrames={Math.max(1, Math.round(end) - a)}><Caption words={p.map((w) => ({ ...w, startMs: w.startMs - p[0].startMs, endMs: w.endMs - p[0].startMs }))} top={p[0].top ?? captionTop} /></Sequence>;
       })}
       {texts.map((t, i) => (
-        <Sequence key={`t${i}`} from={Math.round(t.in * fps)} durationInFrames={Math.max(1, Math.round(t.out * fps) - Math.round(t.in * fps))}><Sticker t={t} /></Sequence>
+        <Sequence key={`t${i}`} from={toFrame(t.in, fps)} durationInFrames={Math.max(1, toFrame(t.out, fps) - toFrame(t.in, fps))}><Sticker t={t} /></Sequence>
       ))}
     </AbsoluteFill>
   );
