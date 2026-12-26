@@ -46,14 +46,14 @@ export const Reel: React.FC<ReelProps> = ({ videoSrc, words, texts, captionTop }
   if (cur.length) pages.push(cur);
   return (
     <AbsoluteFill style={{ background: "#000" }}>
-      <OffthreadVideo src={staticFile(videoSrc)} />
+      {videoSrc && <OffthreadVideo src={staticFile(videoSrc)} />}
       {pages.map((p, i) => {
         const a = Math.round((p[0].startMs / 1000) * fps);
         const end = Math.min(pages[i + 1] ? (pages[i + 1][0].startMs / 1000) * fps : Infinity, ((p[p.length - 1].endMs + 350) / 1000) * fps);
         return <Sequence key={`c${i}`} from={a} durationInFrames={Math.max(1, Math.round(end) - a)}><Caption words={p.map((w) => ({ ...w, startMs: w.startMs - p[0].startMs, endMs: w.endMs - p[0].startMs }))} top={p[0].top ?? captionTop} /></Sequence>;
       })}
       {texts.map((t, i) => (
-        <Sequence key={`t${i}`} from={Math.round(t.in * fps)} durationInFrames={Math.max(1, Math.round((t.out - t.in) * fps))}><Sticker t={t} /></Sequence>
+        <Sequence key={`t${i}`} from={Math.round(t.in * fps)} durationInFrames={Math.max(1, Math.round(t.out * fps) - Math.round(t.in * fps))}><Sticker t={t} /></Sequence>
       ))}
     </AbsoluteFill>
   );

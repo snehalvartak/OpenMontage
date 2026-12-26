@@ -14,6 +14,12 @@ export interface QuizCard { title: string; accent: string; subtitle: string; bg:
 // countdown = first number of the ring (3 = E01, 5 for E02 challenge cards); reveal=false stops the card before the green reveal/banner; badge replaces "CHALLENGE n of N".
 export interface QuizProps { total: number; bg: string; questions: QuizQuestion[]; intro?: QuizCard; award?: QuizCard; countdown?: number; reveal?: boolean; badge?: string }
 
+// Round absolute start and end frames, not start and length, so back-to-back segments never gap or overlap by a frame.
+const span = (start: number, len: number, fps: number) => {
+  const from = Math.round(start * fps);
+  return { from, durationInFrames: Math.max(1, Math.round((start + len) * fps) - from) };
+};
+
 const INK = "#1B1A2A"; const BADGE = ["#2F7DE1", "#FF8A1F", "#8E5BD8"]; const GREEN = "#2BB673";
 
 const Card: React.FC<{ o: QuizOption; i: number; q: QuizQuestion; reveal: boolean }> = ({ o, i, q, reveal }) => {
@@ -28,7 +34,7 @@ const Card: React.FC<{ o: QuizOption; i: number; q: QuizQuestion; reveal: boolea
                   opacity: (t >= o.at ? 1 : 0) * (revealed && !right ? interpolate(rv, [0, 1], [1, 0.35]) : 1),
                   filter: revealed && !right ? `grayscale(${rv})` : "none", transform: `translateY(${bob}px) scale(${scale}) rotate(${bob * 0.12}deg)`, position: "relative",
                   boxShadow: revealed && right ? `0 0 ${60 * rv}px ${GREEN}` : "0 14px 0 rgba(0,0,0,.28)", display: "flex", flexDirection: "column", alignItems: "center", overflow: "visible" }}>
-      <Img src={staticFile(o.img)} style={{ width: 360, height: 360, marginTop: 14, borderRadius: 24, objectFit: "cover" }} />
+      {o.img && <Img src={staticFile(o.img)} style={{ width: 360, height: 360, marginTop: 14, borderRadius: 24, objectFit: "cover" }} />}
       <div style={{ fontFamily, fontWeight: 600, fontSize: 40, lineHeight: 1.1, color: INK, textAlign: "center", padding: "10px 26px 0" }}>{o.text}</div>
       <div style={{ position: "absolute", top: -34, left: -30, width: 96, height: 96, borderRadius: 48, background: BADGE[i], border: `6px solid ${INK}`,
                     color: "#fff", fontFamily, fontWeight: 700, fontSize: 58, display: "flex", alignItems: "center", justifyContent: "center" }}>{o.letter}</div>
@@ -89,7 +95,7 @@ const TitleCard: React.FC<{ c: QuizCard }> = ({ c }) => {
   const medal = c.medal ? spring({ frame: f - 2, fps, config: { damping: 8, stiffness: 110 } }) : 0;
   return (
     <AbsoluteFill>
-      <Img src={staticFile(c.bg)} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${1 + 0.05 * t / c.len})` }} />
+      {c.bg && <Img src={staticFile(c.bg)} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${1 + 0.05 * t / c.len})` }} />}
       <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 50%, rgba(27,26,42,.25), rgba(27,26,42,.7))" }} />
       {c.medal && Array.from({ length: 60 }).map((_, i) => {   // confetti: deterministic pseudo-random flakes
         const x = (i * 197) % 1920, sp = 160 + (i * 53) % 220, y = -60 + ((t * sp + (i * 89) % 1100) % 1200), col = ["#FF8A1F", "#2BB673", "#2F7DE1", "#F5C542", "#8E5BD8"][i % 5];
@@ -121,13 +127,13 @@ export const Quiz: React.FC<QuizProps> = ({ bg, questions, total, intro, award, 
   const pan = 28 * Math.sin((f / fps) * 0.45);   // slow continuous pan: the quiz never sits on a frozen frame
   return (
     <AbsoluteFill style={{ background: INK }}>
-      <Img src={staticFile(bg)} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(1.07) translateX(${pan}px)` }} />
+      {bg && <Img src={staticFile(bg)} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(1.07) translateX(${pan}px)` }} />}
       <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 45%, rgba(27,26,42,.35), rgba(27,26,42,.75))" }} />
       {questions.map((q, i) => (
-        <Sequence key={i} from={Math.round(q.start * fps)} durationInFrames={Math.round(q.len * fps)}><Question q={q} countdown={countdown} reveal={reveal} badge={badge} /></Sequence>
+        <Sequence key={i} {...span(q.start, q.len, fps)}><Question q={q} countdown={countdown} reveal={reveal} badge={badge} /></Sequence>
       ))}
       {[intro, award].filter(Boolean).map((c, i) => (
-        <Sequence key={`c${i}`} from={Math.round(c!.start * fps)} durationInFrames={Math.round(c!.len * fps)}><TitleCard c={c!} /></Sequence>
+        <Sequence key={`c${i}`} {...span(c!.start, c!.len, fps)}><TitleCard c={c!} /></Sequence>
       ))}
     </AbsoluteFill>
   );
