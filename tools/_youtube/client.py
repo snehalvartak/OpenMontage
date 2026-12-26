@@ -163,8 +163,14 @@ class YouTubeClient:
         })
 
     def _reach_job(self) -> dict[str, Any] | None:
-        jobs = self.request("GET", REPORTING_JOBS).get("jobs", [])
-        return next((job for job in jobs if job["reportTypeId"] == REACH_REPORT), None)
+        """Our reach job, looking through every page of jobs before saying there is none."""
+        params: dict[str, Any] | None = None
+        while True:
+            page = self.request("GET", REPORTING_JOBS, params=params)
+            job = next((j for j in page.get("jobs", []) if j.get("reportTypeId") == REACH_REPORT), None)
+            if job or not page.get("nextPageToken"):
+                return job
+            params = {"pageToken": page["nextPageToken"]}
 
     def ensure_reach_job(self) -> dict[str, Any]:
         """Switch on YouTube's daily thumbnail report, once."""

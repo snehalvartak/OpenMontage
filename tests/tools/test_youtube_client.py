@@ -189,3 +189,13 @@ def test_reach_job_that_already_exists_after_a_lost_reply():
         FakeResponse(200, {"jobs": [{"id": "j3", "reportTypeId": REACH, "createTime": "2026-12-26T08:00:00Z"}]}),
     )
     assert client.ensure_reach_job() == {"id": "j3", "created_at": "2026-12-26T08:00:00Z", "created": False}
+
+
+def test_reach_job_found_on_a_later_page():
+    client, session, _ = make(
+        FakeResponse(200, {"jobs": [{"id": "j9", "reportTypeId": "other"}], "nextPageToken": "p2"}),
+        FakeResponse(200, {"jobs": [{"id": "j4", "reportTypeId": REACH, "createTime": "2026-12-01T08:00:00Z"}]}),
+    )
+    assert client.ensure_reach_job() == {"id": "j4", "created_at": "2026-12-01T08:00:00Z", "created": False}
+    assert [c[0] for c in session.calls] == ["GET", "GET"]
+    assert session.calls[1][2] == {"pageToken": "p2"}
