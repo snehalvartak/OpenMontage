@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,7 @@ elif cmd == "take":
     time.sleep(1.5)
     print(json.dumps({"n": 1, "mp4": "studio/x/take_001.mp4", "status": "ok 1s"}))
 elif cmd == "use":
+    time.sleep(0.5)
     print(json.dumps({"used": int(argv[5])}))
 else:
     print(json.dumps({"error": "boom"}))
@@ -40,11 +42,13 @@ def _write_json(path: Path, data: dict) -> None:
 def studio_root(tmp_path, monkeypatch):
     root = tmp_path
     _write_json(root / "projects" / "show" / "series.json",
-                {"title": "Show", "studio_cli": "fake_cli.py"})
+                {"title": "Show", "studio_cli": "projects/show/scripts/studio_cli.py"})
     _write_json(root / "projects" / "ep1" / "project.json",
                 {"project_id": "ep1", "series": "show", "episode": "e1"})
     _write_json(root / "projects" / "plain" / "project.json", {"project_id": "plain"})
-    (root / "fake_cli.py").write_text(FAKE_CLI, encoding="utf-8")
+    (root / "projects" / "show" / "scripts").mkdir()
+    (root / "projects" / "show" / "scripts" / "studio_cli.py").write_text(FAKE_CLI, encoding="utf-8")
+    (root / "fake_cli.py").write_text(FAKE_CLI, encoding="utf-8")  # outside projects/: never run
 
     async def no_watch():
         return None
@@ -52,6 +56,7 @@ def studio_root(tmp_path, monkeypatch):
     monkeypatch.setattr(server_mod, "PROJECTS_DIR", root / "projects")
     monkeypatch.setattr(server_mod, "_watch_projects", no_watch)
     monkeypatch.setattr(server_mod, "_JOB", None)
+    monkeypatch.setattr(server_mod, "_USE_RUNNING", False)
     return root
 
 
@@ -120,3 +125,27 @@ def test_studio_page_route(studio_root, monkeypatch, tmp_path):
         assert r.status_code == 200
         assert "studio" in r.text
         assert c.get("/studio/nope").status_code == 404
+
+
+def test_concurrent_use_gets_409(client):
+    body = {"action": "use", "scene": "s1", "sid": "a", "n": 1}
+    with ThreadPoolExecutor(2) as pool:
+        codes = sorted(pool.map(lambda _: client.post("/api/studio/ep1/jobs", json=body).status_code, range(2)))
+    assert codes == [200, 409]
+
+
+@pytest.mark.parametrize("cli", ["fake_cli.py", "projects/show/scripts/../../../fake_cli.py",
+                                 "projects/show/series.json"])
+def test_adapter_must_be_studio_cli_inside_projects(client, studio_root, cli):
+    _write_json(studio_root / "projects" / "show" / "series.json", {"title": "Show", "studio_cli": cli})
+    assert client.get("/api/studio/ep1/shots").status_code == 404
+
+
+def test_stuck_job_is_killed_after_timeout(client, monkeypatch):
+    monkeypatch.setattr(server_mod, "_JOB_TIMEOUT_S", 0.3)
+    jid = client.post("/api/studio/ep1/jobs", json={"action": "take", "scene": "s1", "sid": "a"}).json()["job"]
+    time.sleep(0.5)
+    state = client.get("/api/studio/job").json()
+    assert state["job"] == jid and state["running"] is False and state["timed_out"] is True
+    # the slot is free again
+    assert client.post("/api/studio/ep1/jobs", json={"action": "take", "scene": "s1", "sid": "a"}).status_code == 200

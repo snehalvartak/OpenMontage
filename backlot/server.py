@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import time
+import uuid
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Optional
@@ -353,6 +354,7 @@ def create_app() -> FastAPI:
     async def studio_job() -> dict:
         if _JOB is None:
             return {"job": None}
+        _reap_stuck_job()
         rc = _JOB["proc"].poll()
         running = rc is None
         result = None
@@ -367,7 +369,8 @@ def create_app() -> FastAPI:
             log_tail = []
         return {"job": _JOB["id"], "pid": _JOB["pid"], "action": _JOB["action"],
                 "scene": _JOB["scene"], "sid": _JOB["sid"], "started": _JOB["started"],
-                "running": running, "returncode": rc, "result": result, "log_tail": log_tail}
+                "running": running, "returncode": rc, "result": result, "log_tail": log_tail,
+                "timed_out": _JOB.get("timed_out", False)}
 
     @app.get("/api/studio/{pid}/shots")
     async def studio_shots(pid: str) -> dict:
@@ -380,7 +383,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/studio/{pid}/jobs")
     async def studio_job_start(pid: str, request: Request) -> dict:
-        global _JOB
+        global _JOB, _USE_RUNNING
         project_dir, episode, cli = _studio_cli(pid)
         try:
             body = await request.json()
@@ -396,13 +399,17 @@ def create_app() -> FastAPI:
         base = [sys.executable, cli, episode]
 
         if action == "use":
-            if _JOB is not None and _JOB["proc"].poll() is None:
-                raise HTTPException(status_code=409, detail="a studio job is already running")
             n = body.get("n")
             if not _is_studio_int(n):
                 raise HTTPException(status_code=400, detail="n must be an integer >= 1")
-            rc, data, err = await asyncio.to_thread(
-                _studio_run, base + ["use", scene, sid, str(n)], 120)
+            if _studio_busy():
+                raise HTTPException(status_code=409, detail="a studio job is already running")
+            _USE_RUNNING = True  # no await between the check and this: the event loop makes it atomic
+            try:
+                rc, data, err = await asyncio.to_thread(
+                    _studio_run, base + ["use", scene, sid, str(n)], 120)
+            finally:
+                _USE_RUNNING = False
             if rc != 0:
                 msg = data.get("error") if isinstance(data, dict) else None
                 raise HTTPException(status_code=400, detail=msg or err.strip() or "use failed")
@@ -428,14 +435,16 @@ def create_app() -> FastAPI:
                     raise HTTPException(status_code=400, detail="prompt must be a string <= 2000 chars")
                 argv.append(f"--prompt={prompt}")   # one token: a prompt starting with "-" is not read as an option
 
-        if _JOB is not None and _JOB["proc"].poll() is None:
+        if _studio_busy():
             raise HTTPException(status_code=409, detail="a studio job is already running")
-        jid = time.strftime("%Y%m%d-%H%M%S")
+        jid = f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}"  # sortable and unique
         jobs = project_dir / "studio" / "jobs"
         jobs.mkdir(parents=True, exist_ok=True)
         out, log = jobs / f"{jid}.out", jobs / f"{jid}.log"
         with out.open("w") as fo, log.open("w") as fl:
-            proc = subprocess.Popen(argv, cwd=str(PROJECTS_DIR.parent), stdout=fo, stderr=fl)
+            # Own process group, so a stuck job can be killed with its children (renders).
+            proc = subprocess.Popen(argv, cwd=str(PROJECTS_DIR.parent), stdout=fo, stderr=fl,
+                                    start_new_session=True)
         _JOB = {"id": jid, "pid": pid, "action": action, "scene": scene, "sid": sid,
                 "started": time.time(), "proc": proc, "out": out, "log": log}
         return {"job": jid}
@@ -535,7 +544,33 @@ def _review_dir(project_id: str, create: bool = False) -> Path:
 
 # ---- Studio helpers (series adapter; one job at a time) ------------------
 
-_JOB: dict | None = None  # {"id","pid","action","scene","sid","started","proc","out","log"}
+_JOB: dict | None = None  # {"id","pid","action","scene","sid","started","proc","out","log"[,"timed_out"]}
+_USE_RUNNING = False  # a synchronous "use" is in flight
+# ponytail: fixed ceiling; one take or retake renders in minutes. Make it configurable if longer jobs appear.
+_JOB_TIMEOUT_S = 2 * 60 * 60
+
+
+def _reap_stuck_job() -> None:
+    """Kill the background job (and its process group) once it has run past _JOB_TIMEOUT_S."""
+    if _JOB is None or _JOB["proc"].poll() is not None:
+        return
+    if time.time() - _JOB["started"] < _JOB_TIMEOUT_S:
+        return
+    proc = _JOB["proc"]
+    try:
+        if hasattr(_os, "killpg"):
+            _os.killpg(proc.pid, 9)
+        else:
+            proc.kill()
+    except ProcessLookupError:
+        pass
+    proc.wait(timeout=10)
+    _JOB["timed_out"] = True
+
+
+def _studio_busy() -> bool:
+    _reap_stuck_job()
+    return _USE_RUNNING or (_JOB is not None and _JOB["proc"].poll() is None)
 
 
 def _studio_cli(pid: str) -> tuple[Path, str, str]:
@@ -549,7 +584,10 @@ def _studio_cli(pid: str) -> tuple[Path, str, str]:
     rel = (_read_json(series_dir / "series.json") or {}).get("studio_cli")
     if not isinstance(rel, str) or not rel:
         raise HTTPException(status_code=404, detail="series has no studio")
-    cli = PROJECTS_DIR.parent / rel
+    # Only run an adapter named studio_cli.py inside projects/: series.json cannot point at any other program.
+    cli = (PROJECTS_DIR.parent / rel).resolve()
+    if cli.name != "studio_cli.py" or not cli.is_relative_to(PROJECTS_DIR.resolve()):
+        raise HTTPException(status_code=404, detail="studio_cli must be a projects/**/studio_cli.py file")
     if not cli.is_file():
         raise HTTPException(status_code=404, detail="studio cli not found")
     return project_dir, episode, str(cli)
