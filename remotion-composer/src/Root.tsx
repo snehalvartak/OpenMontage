@@ -169,7 +169,7 @@ export const Root: React.FC = () => {
         width={1920}
         height={1080}
         defaultProps={PUPPET_DEFAULTS as unknown as Record<string, unknown>}
-        calculateMetadata={({ props }) => ({ durationInFrames: Math.round(((props as { total?: number }).total ?? 10) * 30) })}
+        calculateMetadata={({ props }) => ({ durationInFrames: toFrame((props as { total?: number }).total ?? 10, 30) })}
       />
       <Composition
         id="Explainer"
