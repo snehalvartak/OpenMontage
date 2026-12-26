@@ -6,6 +6,8 @@ Generation runs in a child Python so torch is never imported into the agent
 process: the project interpreter by default, or KOKORO_PYTHON if set (e.g. a
 separate venv that already has Kokoro). KOKORO_VOICE / KOKORO_SPEED set this
 machine's defaults; explicit inputs always win.
+The first run downloads the model and voices from Hugging Face; after that it
+works offline.
 """
 
 from __future__ import annotations

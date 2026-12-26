@@ -74,7 +74,7 @@ quality require live validation in the intended environment.
 | 1 | **$0** | Pexels + Pixabay | Stock photos and videos — enough to produce basic videos |
 | 2 | **$0** | Google API key | TTS with 700+ voices (1M chars/month free) + $300 new account credit |
 | 3 | **$0** | ElevenLabs | Premium TTS + music + SFX (10K chars/month free) |
-| 4 | **$0** | Piper or Kokoro (local install) | Fully offline TTS — no API key, no cost, no network (Kokoro sounds warmer but needs torch) |
+| 4 | **$0** | Piper or Kokoro (local install) | Fully offline TTS — no API key, no cost, no network (Kokoro sounds warmer but needs torch and a one-time model download) |
 | 5 | **~$0.03/image** | fal.ai | FLUX images + Kling/Veo/MiniMax video + Recraft — broad single-key image + video coverage |
 | 6 | **~$0.05/image** | OpenAI | GPT Image 2 images + OpenAI TTS |
 | 7 | **~$0.04/image** | Google Imagen | Imagen 4 images (shares the Google API key) |
@@ -1419,7 +1419,7 @@ piper --download-dir ~/.piper/models --model en_US-lessac-medium
 
 ### Kokoro TTS — Offline Text-to-Speech
 
-> **Free, offline, and warmer than Piper.** Kokoro-82M runs on CPU or Apple Silicon; it needs torch, so it is an opt-in install.
+> **Free, warmer than Piper, and offline after setup.** Kokoro-82M runs on CPU or Apple Silicon; it needs torch, so it is an opt-in install.
 
 **Tool:** `kokoro_tts`
 **Runtime:** CPU (no GPU needed)
@@ -1431,7 +1431,7 @@ piper --download-dir ~/.piper/models --model en_US-lessac-medium
 make install-kokoro        # or: pip install kokoro soundfile
 ```
 
-The model and voices download from Hugging Face on first use.
+The first generation needs a connection: the model (~330 MB) and each voice you use download from Hugging Face into the local cache. After that it runs fully offline. To prepare an offline machine, generate one clip per voice while online.
 
 **Available voices:** American and British English voices (e.g. `af_heart`, `af_bella`, `am_adam`, `bf_emma`); `lang_code` picks the accent.
 
