@@ -56,15 +56,16 @@ class FakeClient:
         return {"id": "j1", "created_at": "2026-12-01T08:00:00Z", "created": self.jobs == 1}
 
 
-def creds(granted=(READONLY, ANALYTICS)):
-    saved = {"token": "access-1", "refresh_token": "refresh-1", "client_id": "id-1",
+def creds(granted=(READONLY, ANALYTICS), refresh="refresh-1", drop=()):
+    saved = {"token": "access-1", "refresh_token": refresh, "client_id": "id-1",
              "client_secret": "client-secret-1", "token_uri": "https://oauth2.googleapis.com/token"}
-    return SimpleNamespace(token="access-1", refresh_token="refresh-1",
+    saved = {k: v for k, v in saved.items() if k not in drop}
+    return SimpleNamespace(token="access-1", refresh_token=refresh,
                            granted_scopes=list(granted), to_json=lambda: json.dumps(saved))
 
 
-def sign_in(mine="UC_ours", ours="UC_ours", granted=(READONLY, ANALYTICS), job_error=None):
-    return auth.login("read", run_flow=lambda key, scopes: creds(granted),
+def sign_in(mine="UC_ours", ours="UC_ours", granted=(READONLY, ANALYTICS), job_error=None, **creds_kw):
+    return auth.login("read", run_flow=lambda key, scopes: creds(granted, **creds_kw),
                       make_client=lambda c: FakeClient(mine, ours, job_error))
 
 
@@ -336,3 +337,23 @@ def test_cli_prints_one_line_for_expected_errors(capsys, monkeypatch):
 
 def test_store_is_empty_before_the_first_login():
     assert store.load() == {"links": {}}
+
+
+@pytest.mark.parametrize("bad", [{"refresh": None}, {"drop": ("client_secret",)}])
+def test_second_login_without_a_lasting_token_keeps_the_working_one(revoked, bad):
+    from google.oauth2.credentials import Credentials
+
+    sign_in()
+    before = (auth.CONFIG_DIR / "read.json").read_text()
+    with pytest.raises(auth.YouTubeAuthError, match="nothing was saved"):
+        sign_in(**bad)
+    assert (auth.CONFIG_DIR / "read.json").read_text() == before
+    Credentials.from_authorized_user_file(str(auth.CONFIG_DIR / "read.json"))  # still loads
+    assert revoked == []  # a working sign-in exists, so nothing is cancelled
+    assert not list(auth.CONFIG_DIR.glob(".*.tmp"))
+
+
+def test_first_login_without_a_refresh_token_saves_nothing(revoked):
+    with pytest.raises(auth.YouTubeAuthError):
+        sign_in(refresh=None)
+    assert nothing_saved() and revoked == ["access-1"]

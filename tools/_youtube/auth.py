@@ -108,9 +108,33 @@ def _session_client(credentials: Any) -> YouTubeClient:
 
 
 def _write_private(path: Path, text: str) -> None:
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    """Write a 0600 file atomically: a crash mid-write never leaves a half-written token."""
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.unlink(missing_ok=True)
+    descriptor = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as file:
         file.write(text)
+    os.replace(tmp, path)
+
+
+def _lasting_token_json(credentials: Any) -> str:
+    """The credentials as JSON, only if they can sign in again later (refresh token included)."""
+    from google.oauth2.credentials import Credentials
+
+    if not credentials.refresh_token:
+        raise YouTubeAuthError(
+            "Google didn't send a lasting sign-in (no refresh token), so nothing was saved. "
+            "Sign in again; if this repeats, remove the app's access at "
+            "https://myaccount.google.com/permissions and then sign in."
+        )
+    text = credentials.to_json()
+    try:
+        Credentials.from_authorized_user_info(json.loads(text))
+    except (ValueError, KeyError):
+        raise YouTubeAuthError(
+            "The sign-in Google returned can't be reloaded, so nothing was saved. Sign in again."
+        ) from None
+    return text
 
 
 def login(
@@ -139,6 +163,7 @@ def login(
         granted = credentials.granted_scopes or SCOPES[kind]
         if not set(SCOPES[kind]) <= set(granted):
             raise _missing_permission_error(kind, granted)
+        token_json = _lasting_token_json(credentials)  # checked before anything replaces a working sign-in
         client = (make_client or _session_client)(credentials)
         channel = client.my_channel()
         if not _is_our_channel(client, channel["id"]):
@@ -163,7 +188,7 @@ def login(
         reach_job={"id": job["id"], "first_seen": job["created_at"][:10]},
     )
     store.save(data)
-    _write_private(_token_path(kind), credentials.to_json())
+    _write_private(_token_path(kind), token_json)
     return data
 
 
