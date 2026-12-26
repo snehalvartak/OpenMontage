@@ -36,7 +36,8 @@ canvas.addEventListener("pointerup", () => { drawing = null; });
 const clearMarks = () => ctx.clearRect(0, 0, canvas.width, canvas.height);
 const toggle = () => (video.paused ? (clearMarks(), video.play()) : video.pause());
 const fps = timeline.fps || 24;   // shots.json may carry the render fps; BF renders are 24, Remotion compositions 30
-const step = d => { video.pause(); video.currentTime = Math.max(0, video.currentTime + d / fps); };
+const step = d => { video.pause(); video.currentTime = Math.max(0, video.currentTime + d / fps); };   // d frames
+const jump = s => { video.pause(); video.currentTime = Math.min(video.duration || Infinity, Math.max(0, video.currentTime + s)); };   // s seconds
 const seek = t => { video.pause(); clearMarks(); video.currentTime = t; };
 
 const clock = el("span", { class: "mono" }, "0:00.00");
@@ -79,8 +80,8 @@ saveBtn.addEventListener("click", async () => {
 addEventListener("keydown", e => {
   if (e.target.matches("input, select")) { if (e.key === "Enter" && e.target === note) saveBtn.click(); return; }
   if (e.code === "Space") { e.preventDefault(); toggle(); }
-  if (e.code === "ArrowLeft") step(e.shiftKey ? -24 : -1);
-  if (e.code === "ArrowRight") step(e.shiftKey ? 24 : 1);
+  if (e.code === "ArrowLeft") e.shiftKey ? jump(-1) : step(-1);
+  if (e.code === "ArrowRight") e.shiftKey ? jump(1) : step(1);
 });
 
 // ---- issue list

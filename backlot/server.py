@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import json
 import time
 from contextlib import asynccontextmanager, suppress
@@ -299,8 +300,8 @@ def create_app() -> FastAPI:
             data = base64.b64decode(png.split(",", 1)[1], validate=True)
         except ValueError:
             raise HTTPException(status_code=400, detail="png is not valid base64")
-        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-            raise HTTPException(status_code=400, detail="not a PNG image")
+        if not _is_whole_png(data):
+            raise HTTPException(status_code=400, detail="not a complete PNG image")
         review = _review_dir(project_id, create=True)
         issues = _read_issues(review)
         n = max((i["n"] for i in issues), default=0) + 1
@@ -377,6 +378,21 @@ def _safe_project_dir(project_id: str) -> Path:
 
 
 _MAX_ISSUE_PNG = 20 * 1024 * 1024
+
+
+def _is_whole_png(data: bytes) -> bool:
+    """A real PNG with a size, every chunk intact (Pillow's verify checks the CRCs)."""
+    from PIL import Image  # Pillow is a core requirement; imported here to keep server start light
+
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            ok = image.format == "PNG" and image.width > 0 and image.height > 0
+            image.verify()
+        with Image.open(io.BytesIO(data)) as image:
+            image.load()  # verify() skips pixel data; a truncated stream fails here
+        return ok
+    except Exception:  # Pillow raises many types for broken input
+        return False
 
 
 def _review_dir(project_id: str, create: bool = False) -> Path:
